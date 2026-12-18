@@ -159,8 +159,8 @@ const teamPenaltiesE = {
     if(leftNameInput && rightNameInput) {
         leftNameInput.value = localStorage.getItem('asl-leftName') || '';
         rightNameInput.value = localStorage.getItem('asl-rightName') || '';
-        leftNameInput.addEventListener('input', () => localStorage.setItem('asl-leftName', leftNameInput.value));
-        rightNameInput.addEventListener('input', () => localStorage.setItem('asl-rightName', rightNameInput.value));
+        leftNameInput.addEventListener('input', () => { localStorage.setItem('asl-leftName', leftNameInput.value); broadcastState(); });
+        rightNameInput.addEventListener('input', () => { localStorage.setItem('asl-rightName', rightNameInput.value); broadcastState(); });
     }
 
     // ========= PWA — Installation =========
@@ -735,33 +735,33 @@ function renderTVCardsE(containerId, p, cardsE) {
         modal.innerHTML = `
         <div style="background:#161b22;border:2px solid #30363d;border-radius:16px;padding:2em;max-width:420px;width:90%;color:#c9d1d9;text-align:center;">
             <h2 style="margin:0 0 0.8em;">📺 CAST TV</h2>
-            <!-- TABLETTE : saisit le code affiché sur la TV -->
+            <!-- TABLETTE (arbitre) : génère le code et devient contrôleur -->
             <p style="color:#8b949e;font-size:12px;margin-bottom:8px;text-align:left;">
-                📱 <strong style="color:#c9d1d9;">Tablette arbitre</strong> — entre le code affiché sur la TV :
+                📱 <strong style="color:#c9d1d9;">Tablette arbitre</strong> — génère le code, puis saisis-le sur la TV :
+            </p>
+            <button id="castStartBtn" style="background:#0cc346;color:#0d1117;border:none;
+                    border-radius:8px;padding:12px;font-size:16px;font-weight:bold;
+                    cursor:pointer;width:100%;">
+                📡 Activer le mode CONTRÔLEUR
+            </button>
+            <div id="castCodeDisplay" style="display:none;margin-top:10px;font-size:2.2em;
+                    font-weight:bold;letter-spacing:8px;color:#e4c700;padding:12px;
+                    background:#0d1117;border-radius:8px;border:1px solid #30363d;text-align:center;"></div>
+            <hr style="border-color:#30363d;margin:1.2em 0;">
+            <!-- TV (grand écran) : saisit le code de la tablette et passe en affichage -->
+            <p style="color:#8b949e;font-size:12px;margin-bottom:8px;text-align:left;">
+                📺 <strong style="color:#c9d1d9;">Grand écran / TV</strong> — entre le code affiché sur la tablette :
             </p>
             <input id="castCodeInput" type="text" placeholder="ASL-XXXX"
                 style="width:100%;background:#0d1117;border:2px solid #30363d;border-radius:8px;
                        padding:12px;color:#c9d1d9;font-size:22px;text-align:center;
                        font-weight:bold;text-transform:uppercase;letter-spacing:6px;
                        margin-bottom:8px;">
-            <button id="castConnectBtn" style="background:#0cc346;color:#0d1117;border:none;
-                    border-radius:8px;padding:12px;font-size:16px;font-weight:bold;
-                    cursor:pointer;width:100%;margin-bottom:6px;">
-                📡 Connecter à la TV
-            </button>
-            <hr style="border-color:#30363d;margin:1.2em 0;">
-            <!-- TV : génère le code sur cet appareil -->
-            <p style="color:#8b949e;font-size:12px;margin-bottom:8px;text-align:left;">
-                📺 <strong style="color:#c9d1d9;">Grand écran / TV</strong> — génère le code ici :
-            </p>
-            <button id="castStartBtn" style="background:#1a3a5c;color:#5af;border:1px solid #1a5490;
+            <button id="castConnectBtn" style="background:#1a3a5c;color:#5af;border:1px solid #1a5490;
                     border-radius:8px;padding:10px 20px;font-size:14px;font-weight:bold;
                     cursor:pointer;width:100%;">
                 📺 Passer en mode affichage TV
             </button>
-            <div id="castCodeDisplay" style="display:none;margin-top:10px;font-size:2.2em;
-                    font-weight:bold;letter-spacing:8px;color:#e4c700;padding:12px;
-                    background:#0d1117;border-radius:8px;border:1px solid #30363d;text-align:center;"></div>
             <hr style="border-color:#30363d;margin:1.5em 0;">
             <div style="margin-bottom:10px;font-size:0.85rem;color:#8b949e;letter-spacing:1px;">🎥 OBS STREAMING</div>
             <div style="display:flex;gap:6px;margin-bottom:8px;">
@@ -2110,6 +2110,7 @@ function updateTeamCardEDisplay() {
 
         navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
             .then((reg) => {
+                if (!reg) return;
                 swRegistration = reg;
                 navigator.serviceWorker.ready
                     .then(r => querySWVersion(r.active))
