@@ -836,3 +836,126 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
     font-size: 12px;
     color: var(--text-dim);
 }
+
+/* Sélecteur segmenté (Duel / Équipe, profils, cartons E) */
+.seg {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.seg button {
+    flex: 1 1 140px;
+    min-height: 48px;
+    padding: 8px 10px;
+    background: #0d1117;
+    color: var(--text-dim);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.seg button:hover { color: var(--text); }
+.seg button.active {
+    background: var(--accent-cyan-dim);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+    box-shadow: 0 0 10px rgba(77, 245, 217, 0.2);
+}
+
+.settings-hint {
+    margin: 6px 0 0;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+/* Sections visibles seulement en mode Équipe */
+.settings-panel:not(.is-team) .team-only { display: none; }
+
+.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 10px;
+}
+.settings-grid label {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+.settings-grid input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 18px;
+    font-weight: 700;
+    text-align: center;
+    background: #0d1117;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.settings-grid input:focus { outline: none; border-color: var(--accent-cyan); }
+
+.settings-small-btn {
+    min-height: 40px;
+    padding: 6px 12px;
+    margin-top: 8px;
+    background: transparent;
+    color: var(--accent-cyan);
+    border: 1px solid rgba(77, 245, 217, 0.45);
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.settings-row .settings-small-btn { margin-top: 0; }
+.settings-small-btn:hover    { background: var(--accent-cyan-dim); }
+.settings-small-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Confirmation générique */
+.confirm-panel { width: min(420px, 100%); text-align: center; }
+.confirm-panel p { font-size: 16px; line-height: 1.4; margin: 6px 0 16px; white-space: pre-line; }
+.confirm-actions { display: flex; gap: 10px; }
+.confirm-actions button {
+    flex: 1;
+    min-height: 52px;
+    border: none;
+    border-radius: 8px;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+.confirm-yes { background: var(--laser-red); color: #fff; }
+.confirm-no  { background: var(--border); color: var(--text); }
+
+/* Carton rouge E (réglage « Tous les cartons E ») */
+.card-display.card-E-red {
+    background: var(--laser-red);
+    color: #fff;
+    border: 2px solid #ff4d80;
+    font-size: 13px;
+    font-weight: 900;
+    letter-spacing: 0;
+    box-shadow: 0 0 10px rgba(255, 0, 76, 0.7);
+    opacity: 1 !important;
+}
+.card-display.card-E-red::before { content: "R "; font-size: 10px; opacity: 0.6; font-weight: 400; }
+
+@media (max-width: 380px) {
+    .settings-grid { grid-template-columns: 1fr; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+    .settings-btn { flex-basis: 48px; height: 44px; font-size: 22px; }
+    .settings-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .seg button { min-height: 40px; }
+}
+@media (orientation: landscape) and (min-width: 700px) and (min-height: 501px) {
+    .settings-btn { flex-basis: 72px; height: 72px; }
+}

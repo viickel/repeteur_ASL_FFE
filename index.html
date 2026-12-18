@@ -99,6 +99,7 @@
                 <div class="card-count-row card-E-row team-E-ui hidden">
                     <div class="card-counter"><span class="card-display card-E-white hidden" id="left_card_E_white">0</span></div>
                     <div class="card-counter"><span class="card-display card-E-yellow hidden" id="left_card_E_yellow">0</span></div>
+                    <div class="card-counter"><span class="card-display card-E-red hidden" id="left_card_E_red">0</span></div>
                 </div>
             </div>
             <div class="score-side">
@@ -114,6 +115,7 @@
                 <div class="card-count-row card-E-row team-E-ui hidden">
                     <div class="card-counter"><span class="card-display card-E-white hidden" id="right_card_E_white">0</span></div>
                     <div class="card-counter"><span class="card-display card-E-yellow hidden" id="right_card_E_yellow">0</span></div>
+                    <div class="card-counter"><span class="card-display card-E-red hidden" id="right_card_E_red">0</span></div>
                 </div>
             </div>
         </div>
@@ -128,11 +130,12 @@
                 </div>
                 <div class="button-row team-E-ui hidden" style="margin-top:5px; gap:5px;">
                     <button class="penalty-exit-btn" data-penalized="left" data-beneficiary="right">
-                        🚫 Sortie Rouge<br><span style="font-size:0.75em;opacity:0.8;">+3 pts Vert</span>
+                        🚫 Sortie Rouge<br><span style="font-size:0.75em;opacity:0.8;">+<span class="exit-pts">3</span> pts Vert</span>
                     </button>
-                   <!-- <button class="bonus-riposte-btn" data-beneficiary="left">
-                        🌸 Riposte<br><span style="font-size:0.75em;opacity:0.8;">+2 pts Rouge</span>
-                    </button> Bouton spécifique a la riposte des amazones de Metz-->
+                    <!-- Bouton spécifique à La Riposte des Amazones (Metz) : caché par défaut, affiché par le profil -->
+                    <button class="bonus-riposte-btn riposte-ui hidden" data-beneficiary="left">
+                        🌸 Riposte<br><span style="font-size:0.75em;opacity:0.8;">+<span class="riposte-pts">2</span> pts Rouge</span>
+                    </button>
                 </div>
             </div>
             <div class="score-side points-section">
@@ -144,18 +147,19 @@
                 </div>
                 <div class="button-row team-E-ui hidden" style="margin-top:5px; gap:5px;">
                     <button class="penalty-exit-btn" data-penalized="right" data-beneficiary="left">
-                        🚫 Sortie Vert<br><span style="font-size:0.75em;opacity:0.8;">+3 pts Rouge</span>
+                        🚫 Sortie Vert<br><span style="font-size:0.75em;opacity:0.8;">+<span class="exit-pts">3</span> pts Rouge</span>
                     </button>
-                   <!-- <button class="bonus-riposte-btn" data-beneficiary="right">
-                        🌸 Riposte<br><span style="font-size:0.75em;opacity:0.8;">+2 pts Vert</span>
-                    </button> Bouton spécifique a la riposte des amazones de Metz-->
+                    <!-- Bouton spécifique à La Riposte des Amazones (Metz) : caché par défaut, affiché par le profil -->
+                    <button class="bonus-riposte-btn riposte-ui hidden" data-beneficiary="right">
+                        🌸 Riposte<br><span style="font-size:0.75em;opacity:0.8;">+<span class="riposte-pts">2</span> pts Vert</span>
+                    </button>
                 </div>
             </div>
         </div>
 
         <div class="chrono-container">
             <div id="teamTouchesDisplay" class="hidden" style="color:#e4c700; font-weight:bold; font-size:14px; text-align:center; margin-bottom:5px; letter-spacing:1px;">
-                Touches validées : <span id="teamTouchesCount">0</span> / 5
+                Touches validées : <span id="teamTouchesCount">0</span> / <span id="teamTouchesMax">5</span>
             </div>
             
             <div id="matchChrono" class="timer-display">03:00</div>
@@ -189,8 +193,9 @@
                 <!-- Boutons Équipe E (Rouge) -->
                 <div class="fault-row-container team-E-ui hidden" style="margin-top: 5px;">
                     <button class="fault-btn card-button card-white team-E-btn"  data-player="left" data-type="white">Blanc E</button>
-                    <!-- Bouton cacher<button class="fault-btn card-button card-yellow team-E-btn" data-player="left" data-type="yellow">Jaune E</button>
-                    <button class="fault-btn card-button card-red team-E-btn"    data-player="left" data-type="red">Rouge E</button> -->
+                    <!-- Jaune E / Rouge E : affichés seulement avec le réglage « Tous les cartons E » -->
+                    <button class="fault-btn card-button card-yellow team-E-btn card-E-extra hidden" data-player="left" data-type="yellow">Jaune E</button>
+                    <button class="fault-btn card-button card-red team-E-btn card-E-extra hidden"    data-player="left" data-type="red">Rouge E</button>
                 </div>
             </div>
             
@@ -206,8 +211,9 @@
                 <!-- Boutons Équipe E (Vert) -->
                 <div class="fault-row-container team-E-ui hidden" style="margin-top: 5px;">
                     <button class="fault-btn card-button card-white team-E-btn"  data-player="right" data-type="white">Blanc E</button>
-                    <!-- Bouton cacher<button class="fault-btn card-button card-yellow team-E-btn" data-player="right" data-type="yellow">Jaune E</button>
-                    <button class="fault-btn card-button card-red team-E-btn"    data-player="right" data-type="red">Rouge E</button> -->
+                    <!-- Jaune E / Rouge E : affichés seulement avec le réglage « Tous les cartons E » -->
+                    <button class="fault-btn card-button card-yellow team-E-btn card-E-extra hidden" data-player="right" data-type="yellow">Jaune E</button>
+                    <button class="fault-btn card-button card-red team-E-btn card-E-extra hidden"    data-player="right" data-type="red">Rouge E</button>
                 </div>
             </div>
             
@@ -295,7 +301,7 @@
 <div id="relayOverlay" class="hidden full-screen-overlay" style="position:fixed; top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.95);display:flex;align-items:center;justify-content:center;z-index:4500;">
     <div style="background:#161b22; padding:24px; border-radius:15px; border:2px solid #007bff; text-align:center; max-width:460px; width:95%;">
         <h1 style="color:#c9d1d9; margin-top:0; font-size:22px; letter-spacing:2px;">⚡ FIN DU RELAIS</h1>
-        <p style="color:#8b949e; margin-bottom:16px; font-size:13px;">5 touches atteintes ou temps écoulé.</p>
+        <p style="color:#8b949e; margin-bottom:16px; font-size:13px;"><span id="relayTouchesMax">5</span> touches atteintes ou temps écoulé.</p>
 
         <!-- Rappel des scores -->
         <div id="relayScoreInfo"></div>
@@ -316,6 +322,17 @@
 
 
 
+<!-- Confirmation générique -->
+<div id="confirmModal" class="settings-overlay hidden" role="alertdialog" aria-modal="true" style="z-index:6000;">
+    <div class="settings-panel confirm-panel">
+        <p id="confirmMessage"></p>
+        <div class="confirm-actions">
+            <button type="button" id="confirmYesBtn" class="confirm-yes">Confirmer</button>
+            <button type="button" id="confirmNoBtn"  class="confirm-no">Annuler</button>
+        </div>
+    </div>
+</div>
+
 <!-- Panneau Paramètres -->
 <div id="settingsModal" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="settings-panel">
@@ -324,7 +341,34 @@
             <button id="settingsCloseBtn" class="settings-close" type="button" aria-label="Fermer">✕</button>
         </div>
 
-        <!--SETTINGS_MATCH_SECTIONS-->
+        <section class="settings-section">
+            <h3>Mode de combat</h3>
+            <div class="seg" id="segMode" role="radiogroup" aria-label="Mode de combat">
+                <button type="button" role="radio" data-value="duel">⚔ Duel</button>
+                <button type="button" role="radio" data-value="team">👥 Équipe</button>
+            </div>
+            <p class="settings-hint">Changer de mode remet le match à zéro (confirmation demandée si un match est en cours).</p>
+        </section>
+
+        <section class="settings-section team-only">
+            <h3>Profil d'équipe</h3>
+            <div class="seg" id="segProfile" role="radiogroup" aria-label="Profil d'équipe"><!-- généré depuis PROFILES --></div>
+            <div class="settings-grid">
+                <label>Touches par relais <input type="number" id="setTouchesPerRelay" min="1" max="50" inputmode="numeric"></label>
+                <label>Pause de réflexion (s) <input type="number" id="setPauseSeconds" min="5" max="600" inputmode="numeric"></label>
+                <label>Sortie d'aire (pts) <input type="number" id="setExitPenaltyPoints" min="0" max="20" inputmode="numeric"></label>
+                <label class="riposte-only">Bonus Riposte (pts) <input type="number" id="setRiposteBonusPoints" min="0" max="20" inputmode="numeric"></label>
+            </div>
+            <button type="button" id="resetProfileValuesBtn" class="settings-small-btn">↺ Valeurs du profil</button>
+        </section>
+
+        <section class="settings-section team-only">
+            <h3>Cartons E</h3>
+            <div class="seg" id="segCardsE" role="radiogroup" aria-label="Cartons E">
+                <button type="button" role="radio" data-value="white">Blanc E uniquement</button>
+                <button type="button" role="radio" data-value="all">Tous les cartons E</button>
+            </div>
+        </section>
 
         <section class="settings-section">
             <h3>Écran</h3>
@@ -337,7 +381,25 @@
             </div>
         </section>
 
-        <!--SETTINGS_FEEDBACK_SECTION-->
+        <section class="settings-section">
+            <h3>Son et vibration</h3>
+            <div class="settings-row">
+                <label class="settings-switch">
+                    <input type="checkbox" id="setSound" class="toggle">
+                    <span>Sons</span>
+                </label>
+                <span id="soundStatus" class="settings-status"></span>
+                <button type="button" id="testSoundBtn" class="settings-small-btn">▶ Tester</button>
+            </div>
+            <div class="settings-row">
+                <label class="settings-switch">
+                    <input type="checkbox" id="setVibration" class="toggle">
+                    <span>Vibrations</span>
+                </label>
+                <span id="vibrationStatus" class="settings-status"></span>
+                <button type="button" id="testVibrationBtn" class="settings-small-btn">▶ Tester</button>
+            </div>
+        </section>
 
         <div class="settings-footer">
             <span id="appVersionLabel">Version …</span>

@@ -31,11 +31,44 @@ const teamPenaltiesE = {
 };
 
     // ========= PARAMÈTRES (localStorage « asl_settings », JSON versionné) =========
+    // Profils d'équipe : pour en ajouter un, il suffit d'ajouter une entrée ici.
+    const PROFILES = {
+        standard: {
+            label: 'Standard ASL-FFE',
+            touchesPerRelay:    5,   // touches validées par relais
+            pauseSeconds:       60,  // pause de réflexion entre relais
+            exitPenaltyPoints:  3,   // sortie d'aire : points donnés à l'adversaire
+            riposteBonusPoints: 2,   // bonus Riposte (bouton masqué dans ce profil)
+            showRiposte:        false
+        },
+        amazones: {
+            label: 'La Riposte des Amazones',
+            touchesPerRelay:    5,
+            pauseSeconds:       60,
+            exitPenaltyPoints:  3,
+            riposteBonusPoints: 2,
+            showRiposte:        true
+        }
+    };
+    // Valeurs numériques d'un profil réglables dans le panneau : [min, max]
+    const TEAM_VALUE_LIMITS = {
+        touchesPerRelay:    [1, 50],
+        pauseSeconds:       [5, 600],
+        exitPenaltyPoints:  [0, 20],
+        riposteBonusPoints: [0, 20]
+    };
+
     const SETTINGS_KEY = 'asl_settings';
     const SETTINGS_VERSION = 1;
     const DEFAULT_SETTINGS = {
-        version:   SETTINGS_VERSION,
-        wakeLock:  true          // Garder l'écran allumé (activé par défaut)
+        version:    SETTINGS_VERSION,
+        mode:       'duel',      // 'duel' | 'team'
+        profile:    'standard',  // clé de PROFILES
+        cardsE:     'white',     // 'white' (Blanc E uniquement) | 'all' (tous les cartons E)
+        teamValues: {},          // surcharges des valeurs du profil (vide = valeurs du profil)
+        sound:      false,       // désactivé par défaut
+        vibration:  false,       // désactivé par défaut
+        wakeLock:   true         // Garder l'écran allumé (activé par défaut)
     };
     const settings = loadSettings();
 
@@ -45,12 +78,38 @@ const teamPenaltiesE = {
             const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
             if (raw && typeof raw === 'object') {
                 Object.keys(DEFAULT_SETTINGS).forEach(k => {
-                    if (k !== 'version' && raw[k] !== undefined && typeof raw[k] === typeof DEFAULT_SETTINGS[k]) s[k] = raw[k];
+                    if (k !== 'version' && raw[k] !== undefined && raw[k] !== null && typeof raw[k] === typeof DEFAULT_SETTINGS[k]) s[k] = raw[k];
                 });
             }
         } catch (e) { console.warn('[Paramètres] Lecture impossible, valeurs par défaut utilisées', e); }
+        // Validation des valeurs énumérées
+        if (!['duel', 'team'].includes(s.mode))  s.mode = DEFAULT_SETTINGS.mode;
+        if (!PROFILES[s.profile])                s.profile = DEFAULT_SETTINGS.profile;
+        if (!['white', 'all'].includes(s.cardsE)) s.cardsE = DEFAULT_SETTINGS.cardsE;
+        const tv = {};
+        Object.keys(TEAM_VALUE_LIMITS).forEach(k => {
+            const v = s.teamValues ? parseInt(s.teamValues[k], 10) : NaN;
+            if (Number.isFinite(v)) tv[k] = clampTeamValue(k, v);
+        });
+        s.teamValues = tv;
         s.version = SETTINGS_VERSION;
         return s;
+    }
+
+    function clampTeamValue(key, v) {
+        const [min, max] = TEAM_VALUE_LIMITS[key];
+        return Math.min(max, Math.max(min, v));
+    }
+
+    // Valeurs effectives du profil d'équipe actif (profil + surcharges)
+    function getTeamValues() {
+        const profile = PROFILES[settings.profile] || PROFILES.standard;
+        const v = {};
+        Object.keys(TEAM_VALUE_LIMITS).forEach(k => {
+            v[k] = (settings.teamValues && settings.teamValues[k] !== undefined) ? settings.teamValues[k] : profile[k];
+        });
+        v.showRiposte = !!profile.showRiposte;
+        return v;
     }
 
     function saveSettings() {
@@ -182,7 +241,10 @@ const teamPenaltiesE = {
                 relayScoreLeft:        relayScoreLeft,
                 relayScoreRight:       relayScoreRight,
                 relayPauseTime:        relayPauseTimeRemaining,
-                isTeamMode:            isTeamMode
+                isTeamMode:            isTeamMode,
+                touchesPerRelay:       getTeamValues().touchesPerRelay,
+                cardsE:                settings.cardsE,
+                profile:               settings.profile
             }));
         } catch(e) { console.warn('[OBS] Erreur envoi:', e); }
     }
@@ -265,7 +327,10 @@ const teamPenaltiesE = {
                     relayScoreLeft:        relayScoreLeft,
                     relayScoreRight:       relayScoreRight,
                     relayPauseTime:        relayPauseTimeRemaining,
-                    isTeamMode:            isTeamMode
+                    isTeamMode:            isTeamMode,
+                    touchesPerRelay:       getTeamValues().touchesPerRelay,
+                    cardsE:                settings.cardsE,
+                    profile:               settings.profile
                 });
             } catch(e) { console.warn('broadcast PeerJS error:', e); }
         }
@@ -393,6 +458,7 @@ const teamPenaltiesE = {
         }
         .tv-card-e-white { color:#0d1117; background:#f0f6fc; }
         .tv-card-e-yellow{ color:#0d1117; background:#e4c700; }
+        .tv-card-e-red   { color:#fff;    background:#ff004c; }
 
         /* ── Colonne centrale ── */
         #tv-center{
@@ -583,14 +649,14 @@ function renderTVState(data) {
     renderTVCards('tv-cards-right', data.penalties.right);
 
     // Cartons E
-    renderTVCardsE('tv-cards-e-left',  data.teamPenaltiesE ? data.teamPenaltiesE.left  : null);
-    renderTVCardsE('tv-cards-e-right', data.teamPenaltiesE ? data.teamPenaltiesE.right : null);
+    renderTVCardsE('tv-cards-e-left',  data.teamPenaltiesE ? data.teamPenaltiesE.left  : null, data.cardsE);
+    renderTVCardsE('tv-cards-e-right', data.teamPenaltiesE ? data.teamPenaltiesE.right : null, data.cardsE);
 
     // Compteur touches — grand et jaune
     const relayEl = document.getElementById('tv-relay');
     if (relayEl) {
         if (data.isTeamMode && data.relayTouches !== undefined) {
-            const rem = Math.max(0, 5 - data.relayTouches);
+            const rem = Math.max(0, (data.touchesPerRelay || 5) - data.relayTouches);
             relayEl.textContent = ` ${rem}`;
             relayEl.classList.add('active');
         } else {
@@ -619,12 +685,20 @@ function formatTVTime(s) {
     return String(m).padStart(2,'0') + ':' + String(sec).padStart(2,'0');
 }
 
-function renderTVCardsE(containerId, p) {
+function renderTVCardsE(containerId, p, cardsE) {
     const el = document.getElementById(containerId);
     if (!el || !p) { if (el) el.innerHTML = ''; return; }
+    let white = p.white || 0, yellow = p.yellow || 0, red = p.red || 0;
+    if (cardsE !== 'all') {
+        // « Blanc E uniquement » : on n'affiche pas les cartons Jaune E / Rouge E donnés directement.
+        // Le jaune issu de l'escalade du Blanc E (2e Blanc E = +3 pts) reste affiché.
+        if (p.group1 !== undefined) yellow = Math.max(0, (p.group1 || 0) - 1);
+        red = 0;
+    }
     let html = '';
-    if (p.white  > 0) html += `<span class="tv-card-e-badge tv-card-e-white">Blanc E ×${p.white}</span>`;
-    if (p.yellow > 0) html += `<span class="tv-card-e-badge tv-card-e-yellow">Jaune E ×${p.yellow}</span>`;
+    if (white  > 0) html += `<span class="tv-card-e-badge tv-card-e-white">Blanc E ×${white}</span>`;
+    if (yellow > 0) html += `<span class="tv-card-e-badge tv-card-e-yellow">Jaune E ×${yellow}</span>`;
+    if (red    > 0) html += `<span class="tv-card-e-badge tv-card-e-red">Rouge E ×${red}</span>`;
     el.innerHTML = html;
 }
 
@@ -858,6 +932,7 @@ function renderTVCardsE(containerId, p) {
             clearInterval(timerId); 
             isTimerRunning = false; 
             matchChronoDisplay.textContent = '00:00'; 
+            signalEvent('timeEnd');
             
             if (isTeamMode) {
                 triggerRelayPause(); // Fin du temps = Fin du relais 
@@ -956,8 +1031,12 @@ function renderTVCardsE(containerId, p) {
     const relayTimerDisplay = document.getElementById('relayTimer');
     const nextRelayBtn = document.getElementById('nextRelayBtn');
 
-    teamModeBtn.addEventListener('click', () => {
-        isTeamMode = !isTeamMode;
+    teamModeBtn.addEventListener('click', () => requestCombatMode(isTeamMode ? 'duel' : 'team'));
+
+    // Applique l'interface du mode Duel / Équipe (ancien contenu du bouton 👥 ÉQUIPE)
+    function applyCombatModeUI(team) {
+        isTeamMode = team;
+        document.body.classList.toggle('team-mode', isTeamMode);
         teamModeBtn.style.backgroundColor = isTeamMode ? '#007bff' : 'transparent';
         teamModeBtn.style.color = isTeamMode ? 'white' : '#007bff';
         relayScoreLeft = 0; relayScoreRight = 0;
@@ -976,7 +1055,7 @@ function renderTVCardsE(containerId, p) {
             teamTouchesDisplay.classList.add('hidden');
             teamElements.forEach(el => el.classList.add('hidden'));
         }
-    });
+    }
 
     function updateRelayUI() {
         if(teamTouchesCount) teamTouchesCount.textContent = relayTouches;
@@ -990,8 +1069,9 @@ function renderTVCardsE(containerId, p) {
         if (isTeamMode) {
             relayTouches++;
             updateRelayUI();
-            // Le relais s'arrête à 5 touches maximum 
-            if (relayTouches >= 5) {
+            // Le relais s'arrête au nombre de touches du profil (5 par défaut)
+            if (relayTouches >= getTeamValues().touchesPerRelay) {
+                signalEvent('relayEnd');
                 setTimeout(triggerRelayPause, 200); // Léger délai pour voir le score monter
             }
         }
@@ -1025,7 +1105,7 @@ function renderTVCardsE(containerId, p) {
                 </div>`;
         }
 
-        let t = 60;
+        let t = getTeamValues().pauseSeconds;
         relayTimerDisplay.textContent = formatTime(t);
 
         // Chrono ne démarre PAS automatiquement — l'arbitre clique sur "Démarrer"
@@ -1044,6 +1124,7 @@ function renderTVCardsE(containerId, p) {
                         relayPauseTimeRemaining = 0;
                         broadcastState();
                         clearInterval(relayPauseTimerId);
+                        signalEvent('pauseEnd');
                     }
                 }, 1000);
             };
@@ -1113,6 +1194,7 @@ function applyTeamCardE(player, type) {
         if (points > 0) applyScore(opponent, points);
         
         updateTeamCardEDisplay();
+        signalEvent('card');
         broadcastState();
     }
 
@@ -1143,6 +1225,12 @@ function updateTeamCardEDisplay() {
                 elY.textContent = y;
                 y > 0 ? elY.classList.remove('hidden') : elY.classList.add('hidden');
             }
+            // Compteur rouge E — visible seulement si > 0
+            const elR = document.getElementById(`${player}_card_E_red`);
+            if (elR) {
+                elR.textContent = r;
+                r > 0 ? elR.classList.remove('hidden') : elR.classList.add('hidden');
+            }
         });
     }
 
@@ -1161,7 +1249,7 @@ function updateTeamCardEDisplay() {
             default: return {card:'',points:0,endsMatch:false};
         }
         if (points > 0) applyScore(opponent, points);
-        updateCardDisplay(); broadcastState();
+        updateCardDisplay(); signalEvent('card'); broadcastState();
         return {card, points, endsMatch};
     }
 
@@ -1245,7 +1333,7 @@ function updateTeamCardEDisplay() {
         btn.addEventListener('click', () => {
             const beneficiary = btn.dataset.beneficiary;
             saveStateToHistory();
-            applyScore(beneficiary, 3);
+            applyScore(beneficiary, getTeamValues().exitPenaltyPoints);
             broadcastState();
         });
     });
@@ -1255,7 +1343,7 @@ function updateTeamCardEDisplay() {
         btn.addEventListener('click', () => {
             const beneficiary = btn.dataset.beneficiary;
             saveStateToHistory();
-            applyScore(beneficiary, 2);
+            applyScore(beneficiary, getTeamValues().riposteBonusPoints);
             broadcastState();
         });
     });
@@ -1374,8 +1462,247 @@ function updateTeamCardEDisplay() {
     }
 
     function renderSettingsPanel() {
+        const panel = settingsModal ? settingsModal.querySelector('.settings-panel') : null;
+        if (panel) panel.classList.toggle('is-team', settings.mode === 'team');
+
+        // Profils générés depuis PROFILES (ajout d'un profil = une entrée dans PROFILES)
+        const segProfile = document.getElementById('segProfile');
+        if (segProfile && segProfile.children.length !== Object.keys(PROFILES).length) {
+            segProfile.innerHTML = '';
+            Object.entries(PROFILES).forEach(([key, prof]) => {
+                const b = document.createElement('button');
+                b.type = 'button'; b.setAttribute('role', 'radio');
+                b.dataset.value = key; b.textContent = prof.label;
+                segProfile.appendChild(b);
+            });
+        }
+        const markSeg = (id, value) => {
+            const seg = document.getElementById(id);
+            if (!seg) return;
+            seg.querySelectorAll('button').forEach(b => {
+                const on = b.dataset.value === value;
+                b.classList.toggle('active', on);
+                b.setAttribute('aria-checked', on ? 'true' : 'false');
+            });
+        };
+        markSeg('segMode',    settings.mode);
+        markSeg('segProfile', settings.profile);
+        markSeg('segCardsE',  settings.cardsE);
+
+        const tv = getTeamValues();
+        [['setTouchesPerRelay', 'touchesPerRelay'], ['setPauseSeconds', 'pauseSeconds'],
+         ['setExitPenaltyPoints', 'exitPenaltyPoints'], ['setRiposteBonusPoints', 'riposteBonusPoints']]
+            .forEach(([id, key]) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = tv[key]; });
+        document.querySelectorAll('.riposte-only').forEach(el => el.classList.toggle('hidden', !tv.showRiposte));
+
         updateWakeLockIndicator();
+        updateFeedbackControls();
     }
+
+    // Applique les réglages à l'interface de la tablette, puis rediffuse à la TV / OBS
+    function applySettingsToUI() {
+        const tv = getTeamValues();
+        // Bouton Riposte : uniquement dans le profil qui le prévoit (caché par défaut)
+        document.querySelectorAll('.riposte-ui').forEach(el => el.classList.toggle('hidden', !tv.showRiposte));
+        // Cartons Jaune E / Rouge E : uniquement avec « Tous les cartons E »
+        document.querySelectorAll('.card-E-extra').forEach(el => el.classList.toggle('hidden', settings.cardsE !== 'all'));
+        // Libellés dépendant des valeurs du profil
+        document.querySelectorAll('.exit-pts').forEach(el => el.textContent = tv.exitPenaltyPoints);
+        document.querySelectorAll('.riposte-pts').forEach(el => el.textContent = tv.riposteBonusPoints);
+        ['teamTouchesMax', 'relayTouchesMax'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = tv.touchesPerRelay; });
+        if (relayOverlay && relayOverlay.classList.contains('hidden') && relayTimerDisplay) relayTimerDisplay.textContent = formatTime(tv.pauseSeconds);
+        renderSettingsPanel();
+        broadcastState();
+    }
+
+    // ---- Confirmation générique (style des modales existantes) ----
+    const confirmModal = document.getElementById('confirmModal');
+    let confirmCallback = null;
+    function showConfirm(message, onYes, yesLabel) {
+        if (!confirmModal) { if (window.confirm(message)) onYes(); return; }
+        document.getElementById('confirmMessage').textContent = message;
+        document.getElementById('confirmYesBtn').textContent = yesLabel || 'Confirmer';
+        confirmCallback = onYes;
+        confirmModal.classList.remove('hidden');
+    }
+    function closeConfirm(accepted) {
+        confirmModal.classList.add('hidden');
+        const cb = confirmCallback; confirmCallback = null;
+        if (accepted && cb) cb();
+    }
+    if (confirmModal) {
+        document.getElementById('confirmYesBtn').addEventListener('click', () => closeConfirm(true));
+        document.getElementById('confirmNoBtn').addEventListener('click', () => closeConfirm(false));
+        confirmModal.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeConfirm(false); });
+    }
+
+    // Un match est « en cours » dès qu'il y a quelque chose à perdre
+    function isMatchInProgress() {
+        const anyPenalty = ['left', 'right'].some(p =>
+            ['group1', 'group2', 'group3', 'group4'].some(g => penalties[p][g] > 0) ||
+            ['group1', 'group2', 'group3'].some(g => teamPenaltiesE[p][g] > 0));
+        return isTimerRunning || isMedicalBreak || relayPauseTimeRemaining > 0 ||
+               currentMatchScoreLeft > 0 || currentMatchScoreRight > 0 ||
+               relayTouches > 0 || anyPenalty || scoreHistory.length > 0;
+    }
+
+    // Changement de mode Duel / Équipe : état propre, jamais de perte sans confirmation
+    function requestCombatMode(mode) {
+        if (mode !== 'duel' && mode !== 'team') return;
+        if ((mode === 'team') === isTeamMode && settings.mode === mode) return;
+        const doSwitch = () => {
+            clearInterval(relayPauseTimerId);
+            relayPauseTimeRemaining = 0;
+            if (relayOverlay) relayOverlay.classList.add('hidden');
+            document.getElementById('notifOverlay')?.remove();
+            performReset();
+            applyCombatModeUI(mode === 'team');
+            settings.mode = mode;
+            saveSettings();
+            applySettingsToUI();
+        };
+        if (isMatchInProgress()) {
+            showConfirm(`Un match est en cours.\nPasser en mode ${mode === 'team' ? 'Équipe' : 'Duel'} remettra le score, les cartons et le chrono à zéro.`, doSwitch, 'Changer de mode');
+        } else doSwitch();
+    }
+
+    // ---- Branchement des contrôles du panneau ----
+    const bindSeg = (id, handler) => {
+        const seg = document.getElementById(id);
+        if (seg) seg.addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-value]');
+            if (b) handler(b.dataset.value);
+        });
+    };
+    bindSeg('segMode', (v) => { requestCombatMode(v); renderSettingsPanel(); });
+    bindSeg('segProfile', (v) => {
+        if (!PROFILES[v] || v === settings.profile) return;
+        settings.profile = v;
+        settings.teamValues = {}; // nouveau profil = ses valeurs par défaut
+        saveSettings(); applySettingsToUI();
+    });
+    bindSeg('segCardsE', (v) => {
+        if (v === settings.cardsE) return;
+        settings.cardsE = v;
+        saveSettings(); applySettingsToUI();
+    });
+    [['setTouchesPerRelay', 'touchesPerRelay'], ['setPauseSeconds', 'pauseSeconds'],
+     ['setExitPenaltyPoints', 'exitPenaltyPoints'], ['setRiposteBonusPoints', 'riposteBonusPoints']]
+        .forEach(([id, key]) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('change', () => {
+                const v = parseInt(el.value, 10);
+                if (Number.isFinite(v)) settings.teamValues[key] = clampTeamValue(key, v);
+                el.value = getTeamValues()[key];
+                saveSettings(); applySettingsToUI();
+            });
+        });
+    const resetProfileValuesBtn = document.getElementById('resetProfileValuesBtn');
+    if (resetProfileValuesBtn) resetProfileValuesBtn.addEventListener('click', () => {
+        settings.teamValues = {};
+        saveSettings(); applySettingsToUI();
+    });
+
+    // ========= SON & VIBRATION (désactivés par défaut) =========
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    const soundSupported     = !!AudioCtor;
+    const vibrationSupported = typeof navigator.vibrate === 'function';
+    let audioCtx = null;
+
+    // Bip court par événement, motif plus long pour la fin du temps : [fréquence Hz, début s, durée s]
+    const FEEDBACK_PATTERNS = {
+        card:     { tones: [[880, 0, 0.15]],                                   vibrate: [80] },
+        relayEnd: { tones: [[660, 0, 0.18]],                                   vibrate: [150] },
+        pauseEnd: { tones: [[523, 0, 0.25]],                                   vibrate: [250] },
+        timeEnd:  { tones: [[880, 0, 0.25], [880, 0.35, 0.25], [660, 0.7, 0.9]], vibrate: [400, 150, 400, 150, 800] }
+    };
+
+    // L'AudioContext doit être créé / repris pendant un geste utilisateur
+    function ensureAudioContext() {
+        if (!soundSupported) return null;
+        try {
+            if (!audioCtx) audioCtx = new AudioCtor();
+            if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        } catch (e) { console.warn('[Son] AudioContext indisponible', e); audioCtx = null; }
+        return audioCtx;
+    }
+
+    function playPattern(name) {
+        const ctx = ensureAudioContext();
+        const pattern = FEEDBACK_PATTERNS[name];
+        if (!ctx || !pattern) return;
+        try {
+            const t0 = ctx.currentTime + 0.02;
+            pattern.tones.forEach(([freq, start, dur]) => {
+                const osc  = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'square';
+                osc.frequency.value = freq;
+                gain.gain.setValueAtTime(0.0001, t0 + start);
+                gain.gain.exponentialRampToValueAtTime(0.2, t0 + start + 0.01);
+                gain.gain.setValueAtTime(0.2, t0 + start + dur - 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + start + dur);
+                osc.connect(gain).connect(ctx.destination);
+                osc.start(t0 + start);
+                osc.stop(t0 + start + dur + 0.02);
+            });
+        } catch (e) { console.warn('[Son] Lecture impossible', e); }
+    }
+
+    function vibratePattern(name) {
+        const pattern = FEEDBACK_PATTERNS[name];
+        if (!vibrationSupported || !pattern) return;
+        try { navigator.vibrate(pattern.vibrate); } catch (e) { /* ignoré */ }
+    }
+
+    // Point d'entrée unique : fin du temps, fin de pause, fin de relais, carton
+    function signalEvent(name) {
+        if (settings.sound)     playPattern(name);
+        if (settings.vibration) vibratePattern(name);
+    }
+
+    function updateFeedbackControls() {
+        const conf = [
+            ['setSound',     'soundStatus',     'testSoundBtn',     soundSupported,     settings.sound],
+            ['setVibration', 'vibrationStatus', 'testVibrationBtn', vibrationSupported, settings.vibration]
+        ];
+        conf.forEach(([inputId, statusId, testId, supported, on]) => {
+            const input = document.getElementById(inputId);
+            const status = document.getElementById(statusId);
+            const test = document.getElementById(testId);
+            if (input) {
+                input.checked = supported && on;
+                input.disabled = !supported;
+                const lbl = input.closest('.settings-switch');
+                if (lbl) lbl.classList.toggle('disabled', !supported);
+            }
+            if (status) {
+                status.textContent = supported ? (on ? 'Activé' : 'Désactivé') : 'Non supporté';
+                status.className = 'settings-status' + (!supported ? ' warn' : (on ? ' ok' : ''));
+            }
+            if (test) test.disabled = !supported;
+        });
+    }
+
+    const setSoundInput = document.getElementById('setSound');
+    if (setSoundInput) setSoundInput.addEventListener('change', () => {
+        settings.sound = setSoundInput.checked && soundSupported;
+        if (settings.sound) ensureAudioContext(); // geste utilisateur
+        saveSettings(); updateFeedbackControls();
+    });
+    const setVibrationInput = document.getElementById('setVibration');
+    if (setVibrationInput) setVibrationInput.addEventListener('change', () => {
+        settings.vibration = setVibrationInput.checked && vibrationSupported;
+        saveSettings(); updateFeedbackControls();
+    });
+    const testSoundBtn = document.getElementById('testSoundBtn');
+    if (testSoundBtn) testSoundBtn.addEventListener('click', () => playPattern('timeEnd'));
+    const testVibrationBtn = document.getElementById('testVibrationBtn');
+    if (testVibrationBtn) testVibrationBtn.addEventListener('click', () => vibratePattern('timeEnd'));
+
+    // Reprend l'AudioContext à chaque geste (iOS / Chrome le suspendent)
+    document.addEventListener('pointerdown', () => { if (settings.sound) ensureAudioContext(); }, true);
 
     if (settingsBtn)      settingsBtn.addEventListener('click', openSettings);
     if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', closeSettings);
@@ -1397,6 +1724,9 @@ function updateTeamCardEDisplay() {
         });
     }
 
+    // ========= INITIALISATION DES RÉGLAGES =========
+    if (settings.mode === 'team') applyCombatModeUI(true);
+    applySettingsToUI();
     updateWakeLockIndicator();
     updateCardDisplay();
 });
