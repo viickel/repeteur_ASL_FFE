@@ -1128,3 +1128,5 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
     .salvo-btn { min-height: 32px; margin-top: 3px; font-size: 11px; }
 }
 .stats-table .stats-legend { text-align: center !important; font-size: 10px; font-weight: 400; color: var(--text-dim); letter-spacing: 1px; }
+/* Cibles du tireur dont la salve est en cours de saisie */
+.points-section.salvo-recording .point-btn { outline: 2px dashed var(--accent-cyan); outline-offset: 2px; }

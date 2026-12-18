@@ -26,7 +26,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let matchRunSeconds = 0;      // temps de combat réellement écoulé (chrono en marche)
     let matchStartedAt = null;    // date du premier START / premier événement
     let relayIndex = 1;           // numéro du relais en cours (mode équipe)
-    let salvoArmed = null;        // 'left' | 'right' : bouton Salve armé, la prochaine cible prolonge la salve
+    let salvoArmed = null;        // 'left' | 'right' : salve en cours de saisie pour ce tireur
+    const salvoBuffer = [];       // cibles de la salve en cours de saisie (1, 3, 5), pas encore comptées
     const TARGET_LETTERS = { 1: 'A', 3: 'B', 5: 'C' };
     const CARD_LABELS = { white: 'blanc', yellow: 'jaune', red: 'rouge', black: 'noir' };
     const LOG_TYPE_LABELS = {
@@ -1063,6 +1064,8 @@ function renderTVCardsE(containerId, p, cardsE) {
     }
 
    function undoLastAction() {
+    // Salve en cours de saisie : « Annuler » retire la dernière cible de la séquence
+    if (salvoArmed && salvoBuffer.length) { salvoBuffer.pop(); refreshSalvoUI(); return; }
     if (scoreHistory.length === 0) return;
     const prev = scoreHistory.pop();
     
@@ -1168,7 +1171,7 @@ function renderTVCardsE(containerId, p, cardsE) {
         // Journal du match vidé
         matchLog.length = 0; logSeq = 0;
         matchRunSeconds = 0; matchStartedAt = null; relayIndex = 1;
-        salvoArmed = null; refreshSalvoUI();
+        salvoArmed = null; salvoBuffer.length = 0; refreshSalvoUI();
         
         // Reset propre des sanctions
         ['left', 'right'].forEach(p => {
@@ -1549,7 +1552,7 @@ function updateTeamCardEDisplay() {
     matchChronoDisplay.addEventListener('click', () => chronoControls.classList.toggle('force-hide'));
 
     pointButtons.forEach(btn => btn.addEventListener('click', () => { 
-        if (salvoArmed === btn.dataset.player) { handleSalvoTouch(btn.dataset.player, parseInt(btn.dataset.points, 10)); return; }
+        if (salvoArmed === btn.dataset.player) { addSalvoTarget(btn.dataset.player, parseInt(btn.dataset.points, 10)); return; }
         handlePointScored(btn.dataset.player, parseInt(btn.dataset.points, 10)); 
     }));
 
@@ -1586,7 +1589,7 @@ function updateTeamCardEDisplay() {
         const key = e.key.toLowerCase(); const code = e.code;
         const noMod = !e.shiftKey && !e.ctrlKey && !e.altKey; const shiftOnly = e.shiftKey && !e.ctrlKey && !e.altKey; const altOnly = e.altKey && !e.shiftKey && !e.ctrlKey;
         const pm = { 'KeyA':1,'KeyQ':1,'KeyZ':3,'KeyW':3,'KeyE':5 };
-        if (code in pm && (noMod || shiftOnly) && salvoArmed === (noMod ? 'left' : 'right')) { e.preventDefault(); handleSalvoTouch(salvoArmed, pm[code]); return; }
+        if (code in pm && (noMod || shiftOnly) && salvoArmed === (noMod ? 'left' : 'right')) { e.preventDefault(); addSalvoTarget(salvoArmed, pm[code]); return; }
         if (code in pm) { if (noMod) { e.preventDefault(); saveStateToHistory(); applyScore('left', pm[code]); logEvent('point', { side: 'left', beneficiary: 'left', points: pm[code], target: pm[code], detail: `Touche cible ${TARGET_LETTERS[pm[code]]} +${pm[code]} (clavier)` }); broadcastState(); return; } if (shiftOnly) { e.preventDefault(); saveStateToHistory(); applyScore('right', pm[code]); logEvent('point', { side: 'right', beneficiary: 'right', points: pm[code], target: pm[code], detail: `Touche cible ${TARGET_LETTERS[pm[code]]} +${pm[code]} (clavier)` }); broadcastState(); return; } }
         const cm = { 'b':1,'j':2,'r':3,'n':4 };
         if (key in cm && !e.ctrlKey && (noMod||altOnly)) { e.preventDefault(); const s = determineCardAndPoints(noMod?'left':'right', cm[key]); if (s.endsMatch) handleElimination(noMod?'left':'right'); return; }
@@ -1991,59 +1994,65 @@ function updateTeamCardEDisplay() {
     }
 
     // ========= SALVES (statistiques d'entraînement, mode Duel) =========
-    // Une salve = une touche puis une ou plusieurs cibles enchaînées par le même tireur ;
-    // seule la meilleure cible compte au score.
+    // Une salve = plusieurs cibles touchées d'affilée par le même tireur ; seule la meilleure compte.
+    // Saisie : 1er appui sur « Salve » → les cibles touchées forment la séquence (score inchangé)
+    //          2e appui → la salve est validée : score + meilleure cible, en une seule action annulable.
     const salvoFeatureOn = () => settings.salvoStats && !isTeamMode;
 
-    // Salve en cours pour ce côté : la dernière action valide doit être une touche
-    // (ou un enchaînement de salve) de ce tireur. Renvoie null sinon.
-    function getSalvoChain(side) {
-        for (let i = matchLog.length - 1; i >= 0; i--) {
-            const e = matchLog[i];
-            if (e.cancelled || e.type === 'annulation') continue;
-            let start = null;
-            if (e.type === 'point' && !e.correction && e.side === side && TARGET_LETTERS[e.target || e.points]) start = e;
-            else if (e.type === 'salve' && e.side === side) start = matchLog.find(x => x.id === e.salvoStartId) || null;
-            if (!start) return null;
-            const follows = matchLog.filter(x => x.type === 'salve' && !x.cancelled && x.salvoStartId === start.id);
-            const targets = [start.target || start.points, ...follows.map(x => x.target)];
-            return { start, targets, best: Math.max(...targets) };
-        }
-        return null;
+    function addSalvoTarget(player, target) {
+        if (salvoArmed !== player || !salvoFeatureOn()) { handlePointScored(player, target); return; }
+        salvoBuffer.push(target);
+        refreshSalvoUI();
     }
 
-    function handleSalvoTouch(player, target) {
-        const chain = salvoFeatureOn() ? getSalvoChain(player) : null;
-        salvoArmed = null;
-        if (!chain) { handlePointScored(player, target); return; }
+    // Enregistre la salve saisie : une entrée « point » pour la 1re cible (ouverture),
+    // puis une entrée « salve » par cible enchaînée avec les points réellement ajoutés.
+    function validateSalvo() {
+        const player = salvoArmed;
+        const targets = salvoBuffer.slice();
+        salvoArmed = null; salvoBuffer.length = 0;
+        if (!player || !targets.length) { refreshSalvoUI(); return; } // rien saisi : saisie annulée
+        if (targets.length === 1) { handlePointScored(player, targets[0]); return; } // une seule cible = touche directe
         saveStateToHistory();
-        const delta = Math.max(0, target - chain.best);
-        if (delta > 0) applyScore(player, delta);
-        const seq = [...chain.targets, target].map(t => TARGET_LETTERS[t]).join(' → ');
-        logEvent('salve', { side: player, beneficiary: player, points: delta, target,
-            salvoStartId: chain.start.id, salvoStep: chain.targets.length + 1, salvoBest: Math.max(chain.best, target),
-            detail: `Salve ${seq} (+${delta})` });
+        const seq = targets.map(t => TARGET_LETTERS[t]).join(' → ');
+        applyScore(player, targets[0]);
+        logEvent('point', { side: player, beneficiary: player, points: targets[0], target: targets[0],
+            detail: `Salve ${seq} : ouverture cible ${TARGET_LETTERS[targets[0]]} +${targets[0]}` });
+        const startId = logSeq;
+        let best = targets[0];
+        targets.slice(1).forEach((target, i) => {
+            const delta = Math.max(0, target - best);
+            best = Math.max(best, target);
+            if (delta > 0) applyScore(player, delta);
+            logEvent('salve', { side: player, beneficiary: player, points: delta, target,
+                salvoStartId: startId, salvoStep: i + 2, salvoBest: best,
+                detail: `Salve ${seq} : cible ${TARGET_LETTERS[target]} (+${delta})` });
+        });
         broadcastState();
     }
 
     function refreshSalvoUI() {
         const on = salvoFeatureOn();
+        if (!on && salvoArmed) { salvoArmed = null; salvoBuffer.length = 0; }
         document.querySelectorAll('.salvo-btn').forEach(btn => {
             btn.classList.toggle('hidden', !on);
             const side = btn.dataset.player;
-            const chain = on ? getSalvoChain(side) : null;
-            if (!chain && salvoArmed === side) salvoArmed = null;
             const armed = salvoArmed === side;
-            btn.disabled = !chain;
+            btn.disabled = !!salvoArmed && !armed; // une seule salve en saisie à la fois
             btn.classList.toggle('armed', armed);
-            const seq = chain ? chain.targets.map(t => TARGET_LETTERS[t]).join(' → ') : '';
-            btn.textContent = armed ? `⚡ ${seq} → choisir la cible` : (chain ? `⚡ Salve après ${seq}` : '⚡ Salve');
+            const seq = salvoBuffer.map(t => TARGET_LETTERS[t]).join(' → ');
+            btn.textContent = !armed ? '⚡ Salve'
+                : (salvoBuffer.length ? `✔ Valider ${seq}` : '⚡ Touchez les cibles…');
+            const section = btn.closest('.points-section');
+            if (section) section.classList.toggle('salvo-recording', armed);
         });
     }
 
     document.querySelectorAll('.salvo-btn').forEach(btn => btn.addEventListener('click', () => {
         const side = btn.dataset.player;
-        salvoArmed = (salvoArmed === side) ? null : side;
+        if (salvoArmed === side) { validateSalvo(); return; }  // 2e appui : valider
+        if (salvoArmed) return;
+        salvoArmed = side; salvoBuffer.length = 0;               // 1er appui : début de la saisie
         refreshSalvoUI();
     }));
 
