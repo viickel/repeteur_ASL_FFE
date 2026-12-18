@@ -30,6 +30,34 @@ const teamPenaltiesE = {
     right: { group1: 0, group2: 0, white: 0, yellow: 0, group3: 0, red: 0 }
 };
 
+    // ========= PARAMÈTRES (localStorage « asl_settings », JSON versionné) =========
+    const SETTINGS_KEY = 'asl_settings';
+    const SETTINGS_VERSION = 1;
+    const DEFAULT_SETTINGS = {
+        version:   SETTINGS_VERSION,
+        wakeLock:  true          // Garder l'écran allumé (activé par défaut)
+    };
+    const settings = loadSettings();
+
+    function loadSettings() {
+        const s = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+        try {
+            const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
+            if (raw && typeof raw === 'object') {
+                Object.keys(DEFAULT_SETTINGS).forEach(k => {
+                    if (k !== 'version' && raw[k] !== undefined && typeof raw[k] === typeof DEFAULT_SETTINGS[k]) s[k] = raw[k];
+                });
+            }
+        } catch (e) { console.warn('[Paramètres] Lecture impossible, valeurs par défaut utilisées', e); }
+        s.version = SETTINGS_VERSION;
+        return s;
+    }
+
+    function saveSettings() {
+        try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); }
+        catch (e) { console.warn('[Paramètres] Sauvegarde impossible', e); }
+    }
+
     // ========= SÉLECTION DOM =========
     const matchChronoDisplay   = document.getElementById('matchChrono');
     const customTimeBtn        = document.getElementById('customTimeBtn');
@@ -689,6 +717,7 @@ function renderTVCardsE(containerId, p) {
             const code = document.getElementById('castCodeInput').value.trim().toUpperCase();
             if (!code.match(/^ASL-\d{4}$/)) { alert('Code invalide. Format : ASL-XXXX'); return; }
             modal.style.display = 'none';
+            requestWakeLock(); // L'écran TV ne doit pas se mettre en veille
             initPeerAsTV(code); // TV = récepteur, se connecte au contrôleur (tablette)
         });
 
@@ -1172,6 +1201,7 @@ function updateTeamCardEDisplay() {
     }
 
     startStopButton.addEventListener('click', startStopTimer);
+    startStopButton.addEventListener('click', requestWakeLock); // 1er geste : START
     resetBtn.addEventListener('click', showResetModal); // Ouvre la popup au lieu de reset direct
     undoBtn.addEventListener('click', undoLastAction);
     closeMedicalBtn.addEventListener('click', endMedicalBreak);
@@ -1251,5 +1281,122 @@ function updateTeamCardEDisplay() {
     }
     });
 
+    // ========= WAKE LOCK (écran toujours allumé) =========
+    const wakeLockSupported = ('wakeLock' in navigator);
+    let wakeLockSentinel = null;
+    let wakeLockPending  = false;
+    let wakeLockArmed    = false; // vrai dès qu'un geste utilisateur a eu lieu
+    let wakeLockError    = null;
+
+    async function requestWakeLock() {
+        wakeLockArmed = true;
+        if (!wakeLockSupported || !settings.wakeLock) { updateWakeLockIndicator(); return; }
+        if (wakeLockPending || (wakeLockSentinel && !wakeLockSentinel.released)) return;
+        if (document.visibilityState !== 'visible') return;
+        wakeLockPending = true;
+        try {
+            const sentinel = await navigator.wakeLock.request('screen');
+            wakeLockError = null;
+            sentinel.addEventListener('release', () => {
+                if (wakeLockSentinel === sentinel) wakeLockSentinel = null;
+                updateWakeLockIndicator();
+            });
+            // L'utilisateur a pu désactiver l'option pendant la requête
+            if (!settings.wakeLock) { sentinel.release().catch(() => {}); }
+            else wakeLockSentinel = sentinel;
+        } catch (err) {
+            wakeLockError = err && err.name ? err.name : 'Erreur';
+            console.warn('[WakeLock] Refusé :', err);
+        } finally {
+            wakeLockPending = false;
+            updateWakeLockIndicator();
+        }
+    }
+
+    async function releaseWakeLock() {
+        const sentinel = wakeLockSentinel;
+        wakeLockSentinel = null;
+        if (sentinel) { try { await sentinel.release(); } catch (e) { /* déjà relâché */ } }
+        updateWakeLockIndicator();
+    }
+
+    function updateWakeLockIndicator() {
+        const el = document.getElementById('wakeLockStatus');
+        const input = document.getElementById('setWakeLock');
+        if (input) {
+            input.checked  = wakeLockSupported && settings.wakeLock;
+            input.disabled = !wakeLockSupported;
+            const lbl = input.closest('.settings-switch');
+            if (lbl) lbl.classList.toggle('disabled', !wakeLockSupported);
+        }
+        if (!el) return;
+        let text, cls = '';
+        if (!wakeLockSupported)                        { text = '🚫 Non supporté par ce navigateur'; cls = 'warn'; }
+        else if (!settings.wakeLock)                   { text = '⏸ Désactivé'; }
+        else if (wakeLockSentinel && !wakeLockSentinel.released) { text = '🔆 Actif'; cls = 'ok'; }
+        else if (wakeLockError)                        { text = '⚠ Refusé par le système'; cls = 'warn'; }
+        else if (!wakeLockArmed)                       { text = '⏳ Actif au premier appui'; }
+        else                                           { text = '○ Inactif'; }
+        el.textContent = text;
+        el.className = 'settings-status' + (cls ? ' ' + cls : '');
+    }
+
+    // Le verrou est perdu quand la page passe en arrière-plan : on le reprend au retour
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && wakeLockArmed && settings.wakeLock) requestWakeLock();
+    });
+
+    // Premier geste utilisateur (exigé par le navigateur) : ouverture / première interaction
+    const onFirstGesture = () => {
+        document.removeEventListener('pointerdown', onFirstGesture, true);
+        document.removeEventListener('keydown',     onFirstGesture, true);
+        requestWakeLock();
+    };
+    document.addEventListener('pointerdown', onFirstGesture, true);
+    document.addEventListener('keydown',     onFirstGesture, true);
+
+    // ========= PANNEAU PARAMÈTRES =========
+    const settingsModal    = document.getElementById('settingsModal');
+    const settingsBtn      = document.getElementById('settingsBtn');
+    const settingsCloseBtn = document.getElementById('settingsCloseBtn');
+
+    function openSettings() {
+        if (!settingsModal) return;
+        renderSettingsPanel();
+        settingsModal.classList.remove('hidden');
+    }
+
+    function closeSettings() {
+        if (!settingsModal) return;
+        settingsModal.classList.add('hidden');
+        // Rend le focus au document : sinon un INPUT resté focalisé bloque les raccourcis clavier
+        if (document.activeElement && settingsModal.contains(document.activeElement)) document.activeElement.blur();
+    }
+
+    function renderSettingsPanel() {
+        updateWakeLockIndicator();
+    }
+
+    if (settingsBtn)      settingsBtn.addEventListener('click', openSettings);
+    if (settingsCloseBtn) settingsCloseBtn.addEventListener('click', closeSettings);
+    if (settingsModal) {
+        settingsModal.addEventListener('click', (e) => { if (e.target === settingsModal) closeSettings(); });
+        // Les touches tapées dans le panneau ne doivent pas déclencher les raccourcis du match
+        settingsModal.addEventListener('keydown', (e) => {
+            e.stopPropagation();
+            if (e.key === 'Escape') closeSettings();
+        });
+    }
+
+    const setWakeLockInput = document.getElementById('setWakeLock');
+    if (setWakeLockInput) {
+        setWakeLockInput.addEventListener('change', () => {
+            settings.wakeLock = setWakeLockInput.checked;
+            saveSettings();
+            if (settings.wakeLock) requestWakeLock(); else releaseWakeLock();
+        });
+    }
+
+    updateWakeLockIndicator();
     updateCardDisplay();
 });

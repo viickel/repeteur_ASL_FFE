@@ -220,6 +220,7 @@
         </div>
 
     </div><div class="button-row">
+        <button id="settingsBtn"     class="settings-btn" type="button" aria-label="Paramètres" title="Paramètres">⚙</button>
         <button id="resetBtn"        class="startStopButton" style="display:none; background-color:#ff004c; box-shadow:0 0 18px rgba(255,0,76,0.5);">RESET</button>
         <button id="startStopButton" class="startStopButton" style="background-color:#0cc346; box-shadow:0 0 18px rgba(12,195,70,0.4);">START</button>
     </div>
@@ -314,6 +315,35 @@
 </div>
 
 
+
+<!-- Panneau Paramètres -->
+<div id="settingsModal" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="settings-panel">
+        <div class="settings-header">
+            <h2 id="settingsTitle">⚙ Paramètres</h2>
+            <button id="settingsCloseBtn" class="settings-close" type="button" aria-label="Fermer">✕</button>
+        </div>
+
+        <!--SETTINGS_MATCH_SECTIONS-->
+
+        <section class="settings-section">
+            <h3>Écran</h3>
+            <div class="settings-row">
+                <label class="settings-switch">
+                    <input type="checkbox" id="setWakeLock" class="toggle">
+                    <span>Garder l'écran allumé</span>
+                </label>
+                <span id="wakeLockStatus" class="settings-status"></span>
+            </div>
+        </section>
+
+        <!--SETTINGS_FEEDBACK_SECTION-->
+
+        <div class="settings-footer">
+            <span id="appVersionLabel">Version …</span>
+        </div>
+    </div>
+</div>
 
 <script src="script.js"></script>
 
