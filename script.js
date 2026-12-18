@@ -26,11 +26,14 @@ document.addEventListener('DOMContentLoaded', () => {
     let matchRunSeconds = 0;      // temps de combat réellement écoulé (chrono en marche)
     let matchStartedAt = null;    // date du premier START / premier événement
     let relayIndex = 1;           // numéro du relais en cours (mode équipe)
+    let salvoArmed = null;        // 'left' | 'right' : bouton Salve armé, la prochaine cible prolonge la salve
+    const TARGET_LETTERS = { 1: 'A', 3: 'B', 5: 'C' };
     const CARD_LABELS = { white: 'blanc', yellow: 'jaune', red: 'rouge', black: 'noir' };
     const LOG_TYPE_LABELS = {
         point: 'Point', faute: 'Faute', carton_E: 'Carton E', sortie: "Sortie d'aire",
         riposte: 'Bonus Riposte', pause: 'Pause', fin_relais: 'Fin de relais',
-        fin_temps: 'Fin du temps', elimination: 'Élimination', annulation: 'Annulation'
+        fin_temps: 'Fin du temps', elimination: 'Élimination', annulation: 'Annulation',
+        salve: 'Salve'
     };
 
     const penalties = {
@@ -81,6 +84,7 @@ const teamPenaltiesE = {
         teamValues: {},          // surcharges des valeurs du profil (vide = valeurs du profil)
         sound:      false,       // désactivé par défaut
         vibration:  false,       // désactivé par défaut
+        salvoStats: false,       // statistiques des salves (mode Duel, entraînement)
         wakeLock:   true         // Garder l'écran allumé (activé par défaut)
     };
     const settings = loadSettings();
@@ -1164,6 +1168,7 @@ function renderTVCardsE(containerId, p, cardsE) {
         // Journal du match vidé
         matchLog.length = 0; logSeq = 0;
         matchRunSeconds = 0; matchStartedAt = null; relayIndex = 1;
+        salvoArmed = null; refreshSalvoUI();
         
         // Reset propre des sanctions
         ['left', 'right'].forEach(p => {
@@ -1272,7 +1277,8 @@ function renderTVCardsE(containerId, p, cardsE) {
             relayTouches++;
             updateRelayUI();
         }
-        logEvent('point', { side: player, beneficiary: player, points, detail: `Touche +${points}` });
+        logEvent('point', { side: player, beneficiary: player, points, target: points,
+            detail: `Touche cible ${TARGET_LETTERS[points] || ''} +${points}`.replace('  ', ' ') });
         if (isTeamMode) {
             // Le relais s'arrête au nombre de touches du profil (5 par défaut)
             if (relayTouches >= getTeamValues().touchesPerRelay) {
@@ -1543,6 +1549,7 @@ function updateTeamCardEDisplay() {
     matchChronoDisplay.addEventListener('click', () => chronoControls.classList.toggle('force-hide'));
 
     pointButtons.forEach(btn => btn.addEventListener('click', () => { 
+        if (salvoArmed === btn.dataset.player) { handleSalvoTouch(btn.dataset.player, parseInt(btn.dataset.points, 10)); return; }
         handlePointScored(btn.dataset.player, parseInt(btn.dataset.points, 10)); 
     }));
 
@@ -1579,7 +1586,8 @@ function updateTeamCardEDisplay() {
         const key = e.key.toLowerCase(); const code = e.code;
         const noMod = !e.shiftKey && !e.ctrlKey && !e.altKey; const shiftOnly = e.shiftKey && !e.ctrlKey && !e.altKey; const altOnly = e.altKey && !e.shiftKey && !e.ctrlKey;
         const pm = { 'KeyA':1,'KeyQ':1,'KeyZ':3,'KeyW':3,'KeyE':5 };
-        if (code in pm) { if (noMod) { e.preventDefault(); saveStateToHistory(); applyScore('left', pm[code]); logEvent('point', { side: 'left', beneficiary: 'left', points: pm[code], detail: `Touche +${pm[code]} (clavier)` }); broadcastState(); return; } if (shiftOnly) { e.preventDefault(); saveStateToHistory(); applyScore('right', pm[code]); logEvent('point', { side: 'right', beneficiary: 'right', points: pm[code], detail: `Touche +${pm[code]} (clavier)` }); broadcastState(); return; } }
+        if (code in pm && (noMod || shiftOnly) && salvoArmed === (noMod ? 'left' : 'right')) { e.preventDefault(); handleSalvoTouch(salvoArmed, pm[code]); return; }
+        if (code in pm) { if (noMod) { e.preventDefault(); saveStateToHistory(); applyScore('left', pm[code]); logEvent('point', { side: 'left', beneficiary: 'left', points: pm[code], target: pm[code], detail: `Touche cible ${TARGET_LETTERS[pm[code]]} +${pm[code]} (clavier)` }); broadcastState(); return; } if (shiftOnly) { e.preventDefault(); saveStateToHistory(); applyScore('right', pm[code]); logEvent('point', { side: 'right', beneficiary: 'right', points: pm[code], target: pm[code], detail: `Touche cible ${TARGET_LETTERS[pm[code]]} +${pm[code]} (clavier)` }); broadcastState(); return; } }
         const cm = { 'b':1,'j':2,'r':3,'n':4 };
         if (key in cm && !e.ctrlKey && (noMod||altOnly)) { e.preventDefault(); const s = determineCardAndPoints(noMod?'left':'right', cm[key]); if (s.endsMatch) handleElimination(noMod?'left':'right'); return; }
         if (key===' ') { e.preventDefault(); startStopTimer(); }
@@ -1710,6 +1718,8 @@ function updateTeamCardEDisplay() {
         markSeg('segMode',    settings.mode);
         markSeg('segProfile', settings.profile);
         markSeg('segCardsE',  settings.cardsE);
+        const salvoInput = document.getElementById('setSalvoStats');
+        if (salvoInput) salvoInput.checked = settings.salvoStats;
 
         const tv = getTeamValues();
         [['setTouchesPerRelay', 'touchesPerRelay'], ['setPauseSeconds', 'pauseSeconds'],
@@ -1728,6 +1738,8 @@ function updateTeamCardEDisplay() {
         document.querySelectorAll('.riposte-ui').forEach(el => el.classList.toggle('hidden', !tv.showRiposte));
         // Cartons Jaune E / Rouge E : uniquement avec « Tous les cartons E »
         document.querySelectorAll('.card-E-extra').forEach(el => el.classList.toggle('hidden', settings.cardsE !== 'all'));
+        // Bouton Salve : réglage « Statistiques des salves », mode Duel uniquement
+        refreshSalvoUI();
         // Libellés dépendant des valeurs du profil
         document.querySelectorAll('.exit-pts').forEach(el => el.textContent = tv.exitPenaltyPoints);
         document.querySelectorAll('.riposte-pts').forEach(el => el.textContent = tv.riposteBonusPoints);
@@ -1975,7 +1987,71 @@ function updateTeamCardEDisplay() {
             undoable,
             cancelled:       false
         });
+        refreshSalvoUI();
     }
+
+    // ========= SALVES (statistiques d'entraînement, mode Duel) =========
+    // Une salve = une touche puis une ou plusieurs cibles enchaînées par le même tireur ;
+    // seule la meilleure cible compte au score.
+    const salvoFeatureOn = () => settings.salvoStats && !isTeamMode;
+
+    // Salve en cours pour ce côté : la dernière action valide doit être une touche
+    // (ou un enchaînement de salve) de ce tireur. Renvoie null sinon.
+    function getSalvoChain(side) {
+        for (let i = matchLog.length - 1; i >= 0; i--) {
+            const e = matchLog[i];
+            if (e.cancelled || e.type === 'annulation') continue;
+            let start = null;
+            if (e.type === 'point' && !e.correction && e.side === side && TARGET_LETTERS[e.target || e.points]) start = e;
+            else if (e.type === 'salve' && e.side === side) start = matchLog.find(x => x.id === e.salvoStartId) || null;
+            if (!start) return null;
+            const follows = matchLog.filter(x => x.type === 'salve' && !x.cancelled && x.salvoStartId === start.id);
+            const targets = [start.target || start.points, ...follows.map(x => x.target)];
+            return { start, targets, best: Math.max(...targets) };
+        }
+        return null;
+    }
+
+    function handleSalvoTouch(player, target) {
+        const chain = salvoFeatureOn() ? getSalvoChain(player) : null;
+        salvoArmed = null;
+        if (!chain) { handlePointScored(player, target); return; }
+        saveStateToHistory();
+        const delta = Math.max(0, target - chain.best);
+        if (delta > 0) applyScore(player, delta);
+        const seq = [...chain.targets, target].map(t => TARGET_LETTERS[t]).join(' → ');
+        logEvent('salve', { side: player, beneficiary: player, points: delta, target,
+            salvoStartId: chain.start.id, salvoStep: chain.targets.length + 1, salvoBest: Math.max(chain.best, target),
+            detail: `Salve ${seq} (+${delta})` });
+        broadcastState();
+    }
+
+    function refreshSalvoUI() {
+        const on = salvoFeatureOn();
+        document.querySelectorAll('.salvo-btn').forEach(btn => {
+            btn.classList.toggle('hidden', !on);
+            const side = btn.dataset.player;
+            const chain = on ? getSalvoChain(side) : null;
+            if (!chain && salvoArmed === side) salvoArmed = null;
+            const armed = salvoArmed === side;
+            btn.disabled = !chain;
+            btn.classList.toggle('armed', armed);
+            const seq = chain ? chain.targets.map(t => TARGET_LETTERS[t]).join(' → ') : '';
+            btn.textContent = armed ? `⚡ ${seq} → choisir la cible` : (chain ? `⚡ Salve après ${seq}` : '⚡ Salve');
+        });
+    }
+
+    document.querySelectorAll('.salvo-btn').forEach(btn => btn.addEventListener('click', () => {
+        const side = btn.dataset.player;
+        salvoArmed = (salvoArmed === side) ? null : side;
+        refreshSalvoUI();
+    }));
+
+    const setSalvoStatsInput = document.getElementById('setSalvoStats');
+    if (setSalvoStatsInput) setSalvoStatsInput.addEventListener('change', () => {
+        settings.salvoStats = setSalvoStatsInput.checked;
+        saveSettings(); applySettingsToUI();
+    });
 
     // ========= STATISTIQUES DE FIN DE MATCH =========
     const statsModal = document.getElementById('statsModal');
@@ -1993,11 +2069,15 @@ function updateTeamCardEDisplay() {
             faults: { 1: 0, 2: 0, 3: 0, 4: 0 },
             cards: { white: 0, yellow: 0, red: 0, black: 0 },
             cardsE: { white: 0, yellow: 0, red: 0 },
-            exits: 0, ripostes: 0, ripostePoints: 0
+            exits: 0, ripostes: 0, ripostePoints: 0,
+            // Salves : par cible, touche directe / ouverture de salve / enchaînement en salve
+            salvo: { count: 0, follows: 0, pointsGained: 0,
+                     byTarget: { 1: { direct: 0, open: 0, inSalvo: 0 }, 3: { direct: 0, open: 0, inSalvo: 0 }, 5: { direct: 0, open: 0, inSalvo: 0 } } }
         });
         const fighters = { left: blank(), right: blank() };
         const relays = {};
         let elimination = null;
+        const salvoOpeners = new Set(active.filter(e => e.type === 'salve').map(e => e.salvoStartId));
 
         active.forEach(e => {
             const f = e.side ? fighters[e.side] : null;
@@ -2006,7 +2086,20 @@ function updateTeamCardEDisplay() {
                     if (e.correction) { fighters[e.beneficiary].corrections += e.points; }
                     else if (fighters[e.beneficiary].touches[e.points] !== undefined) fighters[e.beneficiary].touches[e.points]++;
                     else fighters[e.beneficiary].otherTouches++;
+                    if (!e.correction) {
+                        const bt = fighters[e.beneficiary].salvo.byTarget[e.target || e.points];
+                        if (bt) {
+                            if (salvoOpeners.has(e.id)) { bt.open++; fighters[e.beneficiary].salvo.count++; }
+                            else bt.direct++;
+                        }
+                    }
                     break;
+                case 'salve': {
+                    const sv = fighters[e.beneficiary].salvo;
+                    sv.follows++; sv.pointsGained += e.points;
+                    if (sv.byTarget[e.target]) sv.byTarget[e.target].inSalvo++;
+                    break;
+                }
                 case 'faute':
                     if (f) { f.faults[e.group] = (f.faults[e.group] || 0) + 1; if (e.card) f.cards[e.card]++; }
                     break;
@@ -2085,6 +2178,23 @@ function updateTeamCardEDisplay() {
                 </tbody>
             </table>`;
 
+        // Salves (entraînement) : affiché si le réglage est actif ou si des salves ont été saisies
+        if ((sum.mode === 'duel' && settings.salvoStats) || fl.salvo.follows || fr.salvo.follows) {
+            const sl = fl.salvo, sr = fr.salvo;
+            const avg = sv => sv.count ? ((sv.count + sv.follows) / sv.count).toFixed(1).replace('.', ',') : '–';
+            const tgt = (sv, t) => `${sv.byTarget[t].direct} · ${sv.byTarget[t].open} · ${sv.byTarget[t].inSalvo}`;
+            html += `<table class="stats-table stats-salvo">
+                <thead><tr><th>⚡ Salves</th><th class="stats-red">${L}</th><th class="stats-green">${R}</th></tr></thead>
+                <tbody>
+                    ${row('Salves (cibles par salve)', `${sl.count} (${avg(sl)})`, `${sr.count} (${avg(sr)})`)}
+                    <tr><th colspan="3" class="stats-legend">Par cible : directe · ouverture de salve · en salve</th></tr>
+                    ${row('Cible A', tgt(sl, 1), tgt(sr, 1))}
+                    ${row('Cible B', tgt(sl, 3), tgt(sr, 3))}
+                    ${row('Cible C', tgt(sl, 5), tgt(sr, 5))}
+                    ${row('Points gagnés en salve', `+${sl.pointsGained}`, `+${sr.pointsGained}`)}
+                </tbody></table>`;
+        }
+
         if (sum.mode === 'team' && sum.relays.length) {
             html += `<table class="stats-table stats-relays">
                 <thead><tr><th>Relais</th><th>Touches</th><th class="stats-red">${L}</th><th class="stats-green">${R}</th><th>Cartons E</th></tr></thead>
@@ -2151,13 +2261,17 @@ function updateTeamCardEDisplay() {
         };
         const header = ['N°', 'Horodatage', 'Chrono restant', 'Temps écoulé (s)', 'Mode', 'Relais', 'Type', 'Côté', 'Tireur',
                         'Bénéficiaire', 'Points', 'Carton', 'Groupe', 'Détail', 'Score Rouge', 'Score Vert',
-                        'Relais Rouge', 'Relais Vert', 'Annulé'];
+                        'Relais Rouge', 'Relais Vert', 'Annulé', 'Cible', 'Salve n°', 'Étape de salve'];
+        const openers = new Set(matchLog.filter(e => e.type === 'salve' && !e.cancelled).map(e => e.salvoStartId));
         const lines = matchLog.map(e => [
             e.id, new Date(e.timestamp).toLocaleString('fr-FR'), e.chronoRemaining, e.elapsedSeconds,
             e.mode === 'team' ? 'Équipe' : 'Duel', e.relay ?? '', LOG_TYPE_LABELS[e.type] || e.type,
             sideLabel(e.side), e.side ? fighterName(e.side) : '', sideLabel(e.beneficiary), e.points,
             e.card ? CARD_LABELS[e.card] : '', e.group ?? '', e.detail, e.scoreLeft, e.scoreRight,
-            e.mode === 'team' ? e.relayScoreLeft : '', e.mode === 'team' ? e.relayScoreRight : '', e.cancelled ? 'oui' : 'non'
+            e.mode === 'team' ? e.relayScoreLeft : '', e.mode === 'team' ? e.relayScoreRight : '', e.cancelled ? 'oui' : 'non',
+            e.target ? TARGET_LETTERS[e.target] : '',
+            e.type === 'salve' ? e.salvoStartId : (openers.has(e.id) ? e.id : ''),
+            e.type === 'salve' ? e.salvoStep : (openers.has(e.id) ? 1 : '')
         ].map(cell).join(';'));
         const csv = '\uFEFF' + [header.map(cell).join(';'), ...lines].join('\r\n');
         saveOrShareFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), exportBaseName() + '.csv');
