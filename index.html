@@ -128,6 +128,8 @@
                     <button class="point-btn point-btn-b" data-player="left"  data-points="3">Cible B<br>+3</button>
                     <button class="point-btn point-btn-c" data-player="left"  data-points="5">Cible C<br>+5</button>
                 </div>
+                <!-- Salve (statistiques d'entraînement, mode Duel) : enchaîne une cible après une touche -->
+                <button type="button" class="salvo-btn salvo-ui hidden" data-player="left">⚡ Salve</button>
                 <div class="button-row team-E-ui hidden" style="margin-top:5px; gap:5px;">
                     <button class="penalty-exit-btn" data-penalized="left" data-beneficiary="right">
                         🚫 Sortie Rouge<br><span style="font-size:0.75em;opacity:0.8;">+<span class="exit-pts">3</span> pts Vert</span>
@@ -145,6 +147,8 @@
                     <button class="point-btn point-btn-b" data-player="right" data-points="3">Cible B<br>+3</button>
                     <button class="point-btn point-btn-c" data-player="right" data-points="5">Cible C<br>+5</button>
                 </div>
+                <!-- Salve (statistiques d'entraînement, mode Duel) : enchaîne une cible après une touche -->
+                <button type="button" class="salvo-btn salvo-ui hidden" data-player="right">⚡ Salve</button>
                 <div class="button-row team-E-ui hidden" style="margin-top:5px; gap:5px;">
                     <button class="penalty-exit-btn" data-penalized="right" data-beneficiary="left">
                         🚫 Sortie Vert<br><span style="font-size:0.75em;opacity:0.8;">+<span class="exit-pts">3</span> pts Rouge</span>
@@ -376,6 +380,17 @@
                 <button type="button" role="radio" data-value="team">👥 Équipe</button>
             </div>
             <p class="settings-hint">Changer de mode remet le match à zéro (confirmation demandée si un match est en cours).</p>
+        </section>
+
+        <section class="settings-section duel-only">
+            <h3>Duel — entraînement</h3>
+            <div class="settings-row">
+                <label class="settings-switch">
+                    <input type="checkbox" id="setSalvoStats" class="toggle">
+                    <span>Statistiques des salves</span>
+                </label>
+            </div>
+            <p class="settings-hint">Ajoute un bouton « ⚡ Salve » sous les cibles : après une touche, appuyer sur Salve puis sur la cible suivante. Seule la meilleure cible de la salve compte au score ; les statistiques distinguent touches directes et touches en salve.</p>
         </section>
 
         <section class="settings-section team-only">

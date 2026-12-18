@@ -870,8 +870,9 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
     color: var(--text-dim);
 }
 
-/* Sections visibles seulement en mode Équipe */
+/* Sections visibles seulement en mode Équipe / seulement en Duel */
 .settings-panel:not(.is-team) .team-only { display: none; }
+.settings-panel.is-team .duel-only { display: none; }
 
 .settings-grid {
     display: grid;
@@ -1089,3 +1090,41 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
 }
 .update-banner.busy { opacity: 0.6; border-color: var(--border); }
 .update-banner.busy #updateBannerBtn { background: var(--border); color: var(--text-dim); cursor: not-allowed; }
+
+/* ==========================================================================
+   17. Bouton Salve (statistiques d'entraînement, mode Duel)
+   ========================================================================== */
+.salvo-btn {
+    width: 100%;
+    margin-top: 5px;
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: clamp(12px, 3.2vw, 14px);
+    font-weight: 800;
+    letter-spacing: 1px;
+    background: var(--accent-cyan-dim);
+    color: var(--accent-cyan);
+    border: 2px solid rgba(77, 245, 217, 0.5);
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background 0.15s, transform 0.1s, opacity 0.15s;
+    -webkit-tap-highlight-color: transparent;
+}
+.salvo-btn:active   { transform: scale(0.97); }
+.salvo-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.salvo-btn.armed {
+    background: var(--accent-cyan);
+    color: #0d1117;
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 14px rgba(77, 245, 217, 0.55);
+    animation: salvoPulse 1s ease-in-out infinite;
+}
+@keyframes salvoPulse { 0%, 100% { box-shadow: 0 0 6px rgba(77,245,217,0.4); } 50% { box-shadow: 0 0 18px rgba(77,245,217,0.8); } }
+
+@media (orientation: landscape) and (max-height: 500px) {
+    .salvo-btn { min-height: 32px; margin-top: 3px; font-size: 11px; }
+}
+.stats-table .stats-legend { text-align: center !important; font-size: 10px; font-weight: 400; color: var(--text-dim); letter-spacing: 1px; }
