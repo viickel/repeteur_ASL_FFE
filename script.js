@@ -849,6 +849,8 @@ function renderTVCardsE(containerId, p, cardsE) {
             right: currentMatchScoreRight, 
             penalties: JSON.parse(JSON.stringify(penalties)),
             touches: relayTouches, // Sauvegarde des touches
+            relayScoreLeft:  relayScoreLeft,  // Scores du relais en cours (mode équipe)
+            relayScoreRight: relayScoreRight,
             teamPenaltiesE: JSON.parse(JSON.stringify(teamPenaltiesE)), // Sauvegarde carton E
             logLength: matchLog.length // Position du journal : l'annulation marque la suite comme annulée
         });
@@ -914,6 +916,8 @@ function renderTVCardsE(containerId, p, cardsE) {
     });
     
     relayTouches = prev.touches || 0;
+    relayScoreLeft  = prev.relayScoreLeft  || 0;
+    relayScoreRight = prev.relayScoreRight || 0;
 
     // Journal : les entrées enregistrées depuis cet état sont marquées annulées
     const cancelled = [];
