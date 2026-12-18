@@ -959,3 +959,90 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
 @media (orientation: landscape) and (min-width: 700px) and (min-height: 501px) {
     .settings-btn { flex-basis: 72px; height: 72px; }
 }
+
+/* ==========================================================================
+   15. Statistiques de fin de match
+   ========================================================================== */
+.stats-open-btn {
+    width: 100%;
+    padding: 13px;
+    margin: -8px 0 20px;
+    font-size: 16px;
+    font-weight: bold;
+    background: transparent;
+    color: var(--accent-cyan);
+    border: 2px solid rgba(77, 245, 217, 0.5);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.stats-open-btn:hover { background: var(--accent-cyan-dim); }
+
+.stats-panel { width: min(640px, 100%); }
+
+.stats-card {
+    background: linear-gradient(135deg, #161b22, #050505);
+    border: 2px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 12px;
+    text-align: center;
+}
+.stats-head { margin-bottom: 10px; }
+.stats-date  { font-size: 12px; color: var(--text-dim); }
+.stats-date::first-letter { text-transform: uppercase; }
+.stats-score {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    margin: 8px 0 4px; font-weight: 800; font-size: 14px; text-transform: uppercase;
+}
+.stats-score span { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.stats-score b { font-size: 40px; font-variant-numeric: tabular-nums; }
+.stats-vs { color: #555; }
+.stats-red   { color: var(--laser-red); }
+.stats-green { color: var(--laser-green); }
+.stats-winner { font-size: 15px; font-weight: 700; color: var(--accent-cyan); }
+.stats-meta   { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+.stats-table th, .stats-table td {
+    padding: 6px 4px;
+    border-bottom: 1px solid var(--border);
+    text-align: center;
+}
+.stats-table tbody th { text-align: left; color: var(--text-dim); font-weight: 600; }
+.stats-table thead th { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; overflow-wrap: anywhere; }
+.stats-relays tbody th { text-align: center; }
+.stats-total th, .stats-total td { font-weight: 800; color: var(--text); border-bottom: none; }
+
+.stats-export {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 10px 0 4px;
+}
+.stats-export .settings-small-btn { flex: 1 1 150px; min-height: 48px; margin-top: 0; }
+
+.stats-timeline {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 40vh;
+    overflow-y: auto;
+    font-size: 12px;
+}
+.stats-timeline li {
+    display: flex;
+    gap: 8px;
+    padding: 5px 2px;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.6);
+    align-items: baseline;
+}
+.stats-timeline .tl-time  { flex: 0 0 auto; color: var(--accent-cyan); font-variant-numeric: tabular-nums; }
+.stats-timeline .tl-text  { flex: 1; min-width: 0; }
+.stats-timeline .tl-score { flex: 0 0 auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.stats-timeline li.cancelled { opacity: 0.45; text-decoration: line-through; }
+.stats-timeline .tl-empty { color: var(--text-dim); justify-content: center; }

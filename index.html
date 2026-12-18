@@ -273,6 +273,8 @@
 
         <button id="shareCardBtn" class="modal-button share-btn" style="padding:15px; font-size:16px; width:100%; margin-bottom:20px; background:#007bff; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold; box-shadow: 0 0 15px rgba(0,123,255,0.4);">📸 Partager / Télécharger l'image</button>
         
+        <button id="statsBtn" type="button" class="stats-open-btn">📊 Statistiques</button>
+
         <p style="margin-bottom:20px; font-size:16px; color:#c9d1d9;">Réinitialiser et démarrer un nouveau match ?</p>
         <div style="display:flex; justify-content:space-around; gap:10px;">
             <button id="yesResetBtn" class="modal-button" style="padding:15px; flex:1; font-size:18px; background:var(--laser-green); color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold;">OUI (Nouveau Match)</button>
@@ -321,6 +323,26 @@
 </div>
 
 
+
+<!-- Statistiques de fin de match -->
+<div id="statsModal" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="statsTitle" style="z-index:4900;">
+    <div class="settings-panel stats-panel">
+        <div class="settings-header">
+            <h2 id="statsTitle">📊 Statistiques</h2>
+            <button id="statsCloseBtn" class="settings-close" type="button" aria-label="Fermer">✕</button>
+        </div>
+        <div id="statsCard" class="stats-card"></div>
+        <div class="stats-export">
+            <button type="button" id="exportCsvBtn"  class="settings-small-btn">⬇ Exporter CSV</button>
+            <button type="button" id="exportJsonBtn" class="settings-small-btn">⬇ Exporter JSON</button>
+            <button type="button" id="exportImgBtn"  class="settings-small-btn">📸 Partager / image</button>
+        </div>
+        <section class="settings-section">
+            <h3>Chronologie</h3>
+            <ol id="statsTimeline" class="stats-timeline"></ol>
+        </section>
+    </div>
+</div>
 
 <!-- Confirmation générique -->
 <div id="confirmModal" class="settings-overlay hidden" role="alertdialog" aria-modal="true" style="z-index:6000;">

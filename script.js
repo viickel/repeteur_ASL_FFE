@@ -20,6 +20,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const scoreHistory = [];
     const MAX_HISTORY_SIZE = 30;
 
+    //========= Journal du match (statistiques / export) =========
+    const matchLog = [];          // une entrée par événement (voir logEvent)
+    let logSeq = 0;               // numéro d'ordre des entrées
+    let matchRunSeconds = 0;      // temps de combat réellement écoulé (chrono en marche)
+    let matchStartedAt = null;    // date du premier START / premier événement
+    let relayIndex = 1;           // numéro du relais en cours (mode équipe)
+    const CARD_LABELS = { white: 'blanc', yellow: 'jaune', red: 'rouge', black: 'noir' };
+    const LOG_TYPE_LABELS = {
+        point: 'Point', faute: 'Faute', carton_E: 'Carton E', sortie: "Sortie d'aire",
+        riposte: 'Bonus Riposte', pause: 'Pause', fin_relais: 'Fin de relais',
+        fin_temps: 'Fin du temps', elimination: 'Élimination', annulation: 'Annulation'
+    };
+
     const penalties = {
         left:  { group1: 0, group2: 0, group3: 0, group4: 0 },
         right: { group1: 0, group2: 0, group3: 0, group4: 0 }
@@ -827,6 +840,7 @@ function renderTVCardsE(containerId, p, cardsE) {
     window.adjustScore = function(player, points) { // Rendue globale pour oncontextmenu
         saveStateToHistory();
         applyScore(player, points);
+        logEvent('point', { side: player, beneficiary: player, points, correction: true, detail: 'Correction manuelle du score' });
         broadcastState();
     }
 
@@ -837,7 +851,8 @@ function renderTVCardsE(containerId, p, cardsE) {
             right: currentMatchScoreRight, 
             penalties: JSON.parse(JSON.stringify(penalties)),
             touches: relayTouches, // Sauvegarde des touches
-            teamPenaltiesE: JSON.parse(JSON.stringify(teamPenaltiesE)) // Sauvegarde carton E
+            teamPenaltiesE: JSON.parse(JSON.stringify(teamPenaltiesE)), // Sauvegarde carton E
+            logLength: matchLog.length // Position du journal : l'annulation marque la suite comme annulée
         });
     }
 
@@ -901,6 +916,15 @@ function renderTVCardsE(containerId, p, cardsE) {
     });
     
     relayTouches = prev.touches || 0;
+
+    // Journal : les entrées enregistrées depuis cet état sont marquées annulées
+    const cancelled = [];
+    for (let i = (prev.logLength !== undefined ? prev.logLength : matchLog.length); i < matchLog.length; i++) {
+        const e = matchLog[i];
+        if (e.undoable && !e.cancelled) { e.cancelled = true; cancelled.push(e.id); }
+    }
+    logEvent('annulation', { undoable: false, cancelledIds: cancelled,
+        detail: cancelled.length ? `Annule l'événement n°${cancelled.join(', ')}` : 'Annulation' });
     
     // Mise à jour de l'UI
     updateScoreDisplays();
@@ -919,13 +943,14 @@ function renderTVCardsE(containerId, p, cardsE) {
 
     function startStopTimer() {
         if (isTimerRunning) { clearInterval(timerId); startStopButton.textContent = 'START'; startStopButton.style.backgroundColor = 'green'; isTimerRunning = false; resetBtn.style.display = 'block'; } 
-        else { if (matchTimeInSeconds <= 0) return; timerId = setInterval(updateTimer, 1000); startStopButton.textContent = 'PAUSE'; startStopButton.style.backgroundColor = 'red'; isTimerRunning = true; resetBtn.style.display = 'none'; }
+        else { if (matchTimeInSeconds <= 0) return; if (!matchStartedAt) matchStartedAt = new Date(); timerId = setInterval(updateTimer, 1000); startStopButton.textContent = 'PAUSE'; startStopButton.style.backgroundColor = 'red'; isTimerRunning = true; resetBtn.style.display = 'none'; }
         broadcastState();
     }
 
     function updateTimer() {
         if (matchTimeInSeconds > 0) { 
             matchTimeInSeconds--; 
+            matchRunSeconds++;
             matchChronoDisplay.textContent = formatTime(matchTimeInSeconds); 
             broadcastState(); 
         } else { 
@@ -933,6 +958,7 @@ function renderTVCardsE(containerId, p, cardsE) {
             isTimerRunning = false; 
             matchChronoDisplay.textContent = '00:00'; 
             signalEvent('timeEnd');
+            logEvent('fin_temps', { undoable: false, detail: 'Fin du temps' });
             
             if (isTeamMode) {
                 triggerRelayPause(); // Fin du temps = Fin du relais 
@@ -958,6 +984,10 @@ function renderTVCardsE(containerId, p, cardsE) {
         clearInterval(timerId); clearInterval(medicalTimerId);
         isTimerRunning = false; isMedicalBreak = false;
         currentMatchScoreLeft = 0; currentMatchScoreRight = 0; matchTimeInSeconds = 180;
+
+        // Journal du match vidé
+        matchLog.length = 0; logSeq = 0;
+        matchRunSeconds = 0; matchStartedAt = null; relayIndex = 1;
         
         // Reset propre des sanctions
         ['left', 'right'].forEach(p => {
@@ -1069,6 +1099,9 @@ function renderTVCardsE(containerId, p, cardsE) {
         if (isTeamMode) {
             relayTouches++;
             updateRelayUI();
+        }
+        logEvent('point', { side: player, beneficiary: player, points, detail: `Touche +${points}` });
+        if (isTeamMode) {
             // Le relais s'arrête au nombre de touches du profil (5 par défaut)
             if (relayTouches >= getTeamValues().touchesPerRelay) {
                 signalEvent('relayEnd');
@@ -1079,6 +1112,8 @@ function renderTVCardsE(containerId, p, cardsE) {
     }
 
     function triggerRelayPause() {
+        logEvent('fin_relais', { undoable: false,
+            detail: `Fin du relais ${relayIndex} (${relayTouches} touche${relayTouches > 1 ? 's' : ''})` });
         // Met le chrono principal en pause
         if (isTimerRunning) { clearInterval(timerId); isTimerRunning = false; startStopButton.textContent = 'START'; startStopButton.style.backgroundColor = 'green'; }
         
@@ -1115,6 +1150,7 @@ function renderTVCardsE(containerId, p, cardsE) {
             startChronoBtn.onclick = () => {
                 startChronoBtn.style.display = 'none';
                 relayPauseTimeRemaining = t;
+                logEvent('pause', { undoable: false, detail: `Pause de réflexion (${formatTime(t)})` });
                 relayPauseTimerId = setInterval(() => {
                     t--;
                     relayPauseTimeRemaining = t;
@@ -1125,6 +1161,7 @@ function renderTVCardsE(containerId, p, cardsE) {
                         broadcastState();
                         clearInterval(relayPauseTimerId);
                         signalEvent('pauseEnd');
+                        logEvent('pause', { undoable: false, detail: 'Fin de la pause de réflexion' });
                     }
                 }, 1000);
             };
@@ -1135,6 +1172,7 @@ function renderTVCardsE(containerId, p, cardsE) {
         clearInterval(relayPauseTimerId);
         relayPauseTimeRemaining = 0;
         relayOverlay.classList.add('hidden');
+        relayIndex++;
         relayTouches    = 0;
         relayScoreLeft  = 0;
         relayScoreRight = 0;
@@ -1176,6 +1214,7 @@ function applyTeamCardE(player, type) {
         const opponent = player === 'left' ? 'right' : 'left';
         
         let points = 0;
+        const cardE = group === 1 ? (lvl === 1 ? 'white' : 'yellow') : (group === 2 ? (lvl === 1 ? 'yellow' : 'red') : 'red');
 
         switch(group) {
             case 1: // Bouton Blanc E = 1er groupe (1er = Blanc [0pt], suivants = Jaune [+3pts])
@@ -1192,6 +1231,8 @@ function applyTeamCardE(player, type) {
         }
 
         if (points > 0) applyScore(opponent, points);
+        logEvent('carton_E', { side: player, beneficiary: opponent, points, card: cardE, group,
+            detail: `Carton ${CARD_LABELS[cardE]} E${points ? ` (+${points} adversaire)` : ''}` });
         
         updateTeamCardEDisplay();
         signalEvent('card');
@@ -1249,6 +1290,8 @@ function updateTeamCardEDisplay() {
             default: return {card:'',points:0,endsMatch:false};
         }
         if (points > 0) applyScore(opponent, points);
+        logEvent('faute', { side: player, beneficiary: opponent, points, card, group,
+            detail: `Faute groupe ${group} → carton ${CARD_LABELS[card]}${points ? ` (+${points} adversaire)` : ''}` });
         updateCardDisplay(); signalEvent('card'); broadcastState();
         return {card, points, endsMatch};
     }
@@ -1257,6 +1300,7 @@ function updateTeamCardEDisplay() {
         if (isTimerRunning) { clearInterval(timerId); isTimerRunning = false; }
         startStopButton.textContent = 'MATCH TERMINÉ'; startStopButton.style.backgroundColor = 'gray'; resetBtn.style.display = 'block';
         const winner = player==='left' ? 'Combattant Vert' : 'Combattant Rouge'; const loser = player==='left' ? 'Combattant Rouge' : 'Combattant Vert';
+        logEvent('elimination', { side: player, beneficiary: player === 'left' ? 'right' : 'left', detail: `Élimination (carton noir) — ${loser}` });
         showNotification(`⬛ CARTON NOIR\n${loser} éliminé(e)\n🏆 Victoire de ${winner}`, 'black'); broadcastState();
     }
 
@@ -1277,6 +1321,7 @@ function updateTeamCardEDisplay() {
         if (isMedicalBreak) return;
         if (isTimerRunning) { clearInterval(timerId); isTimerRunning = false; startStopButton.textContent = 'START'; startStopButton.style.backgroundColor = 'green'; }
         isMedicalBreak = true; medicalOverlay.classList.remove('hidden');
+        logEvent('pause', { undoable: false, detail: 'Pause médicale' });
         let t = 300; medicalChronoDisplay.textContent = formatTime(t);
         medicalTimerId = setInterval(() => { t--; medicalChronoDisplay.textContent = formatTime(t); broadcastState(); if (t <= 0) endMedicalBreak(); }, 1000);
         broadcastState();
@@ -1284,6 +1329,7 @@ function updateTeamCardEDisplay() {
 
     function endMedicalBreak() {
         clearInterval(medicalTimerId); medicalOverlay.classList.add('hidden'); isMedicalBreak = false;
+        logEvent('pause', { undoable: false, detail: 'Fin de la pause médicale' });
         showNotification('Fin de la pause médicale !\nLe match reprend.', 'white');
         setTimeout(() => { document.getElementById('notifOverlay')?.remove(); if (!isTimerRunning) startStopTimer(); }, 2000); broadcastState();
     }
@@ -1334,6 +1380,8 @@ function updateTeamCardEDisplay() {
             const beneficiary = btn.dataset.beneficiary;
             saveStateToHistory();
             applyScore(beneficiary, getTeamValues().exitPenaltyPoints);
+            logEvent('sortie', { side: btn.dataset.penalized, beneficiary, points: getTeamValues().exitPenaltyPoints,
+                detail: `Sortie d'aire (+${getTeamValues().exitPenaltyPoints} adversaire)` });
             broadcastState();
         });
     });
@@ -1344,6 +1392,8 @@ function updateTeamCardEDisplay() {
             const beneficiary = btn.dataset.beneficiary;
             saveStateToHistory();
             applyScore(beneficiary, getTeamValues().riposteBonusPoints);
+            logEvent('riposte', { side: beneficiary, beneficiary, points: getTeamValues().riposteBonusPoints,
+                detail: `Bonus Riposte +${getTeamValues().riposteBonusPoints}` });
             broadcastState();
         });
     });
@@ -1357,7 +1407,7 @@ function updateTeamCardEDisplay() {
         const key = e.key.toLowerCase(); const code = e.code;
         const noMod = !e.shiftKey && !e.ctrlKey && !e.altKey; const shiftOnly = e.shiftKey && !e.ctrlKey && !e.altKey; const altOnly = e.altKey && !e.shiftKey && !e.ctrlKey;
         const pm = { 'KeyA':1,'KeyQ':1,'KeyZ':3,'KeyW':3,'KeyE':5 };
-        if (code in pm) { if (noMod) { e.preventDefault(); saveStateToHistory(); applyScore('left', pm[code]); broadcastState(); return; } if (shiftOnly) { e.preventDefault(); saveStateToHistory(); applyScore('right', pm[code]); broadcastState(); return; } }
+        if (code in pm) { if (noMod) { e.preventDefault(); saveStateToHistory(); applyScore('left', pm[code]); logEvent('point', { side: 'left', beneficiary: 'left', points: pm[code], detail: `Touche +${pm[code]} (clavier)` }); broadcastState(); return; } if (shiftOnly) { e.preventDefault(); saveStateToHistory(); applyScore('right', pm[code]); logEvent('point', { side: 'right', beneficiary: 'right', points: pm[code], detail: `Touche +${pm[code]} (clavier)` }); broadcastState(); return; } }
         const cm = { 'b':1,'j':2,'r':3,'n':4 };
         if (key in cm && !e.ctrlKey && (noMod||altOnly)) { e.preventDefault(); const s = determineCardAndPoints(noMod?'left':'right', cm[key]); if (s.endsMatch) handleElimination(noMod?'left':'right'); return; }
         if (key===' ') { e.preventDefault(); startStopTimer(); }
@@ -1543,7 +1593,8 @@ function updateTeamCardEDisplay() {
             ['group1', 'group2', 'group3'].some(g => teamPenaltiesE[p][g] > 0));
         return isTimerRunning || isMedicalBreak || relayPauseTimeRemaining > 0 ||
                currentMatchScoreLeft > 0 || currentMatchScoreRight > 0 ||
-               relayTouches > 0 || anyPenalty || scoreHistory.length > 0;
+               relayTouches > 0 || anyPenalty || scoreHistory.length > 0 ||
+               matchRunSeconds > 0 || matchLog.length > 0;
     }
 
     // Changement de mode Duel / Équipe : état propre, jamais de perte sans confirmation
@@ -1722,6 +1773,256 @@ function updateTeamCardEDisplay() {
             saveSettings();
             if (settings.wakeLock) requestWakeLock(); else releaseWakeLock();
         });
+    }
+
+    // ========= JOURNAL DU MATCH =========
+    // Ajoute une entrée : horodatage, chrono, type, côté, points, score après l'action.
+    // « undoable » : l'entrée suit une sauvegarde d'historique et peut être annulée par undoLastAction.
+    function logEvent(type, data = {}) {
+        const now = new Date();
+        if (!matchStartedAt) matchStartedAt = now;
+        const { undoable = true, ...rest } = data;
+        matchLog.push({
+            id:              ++logSeq,
+            timestamp:       now.toISOString(),
+            chronoRemaining: formatTime(matchTimeInSeconds),
+            elapsedSeconds:  matchRunSeconds,
+            mode:            isTeamMode ? 'team' : 'duel',
+            relay:           isTeamMode ? relayIndex : null,
+            relayTouches:    isTeamMode ? relayTouches : null,
+            type,
+            side:            null,  // 'left' | 'right' : auteur de l'action (tireur fautif pour une faute)
+            beneficiary:     null,  // côté qui reçoit les points
+            points:          0,
+            detail:          '',
+            ...rest,
+            scoreLeft:       currentMatchScoreLeft,
+            scoreRight:      currentMatchScoreRight,
+            relayScoreLeft:  relayScoreLeft,
+            relayScoreRight: relayScoreRight,
+            undoable,
+            cancelled:       false
+        });
+    }
+
+    // ========= STATISTIQUES DE FIN DE MATCH =========
+    const statsModal = document.getElementById('statsModal');
+    const sideLabel  = s => s === 'left' ? 'gauche' : (s === 'right' ? 'droite' : '');
+    const escapeHTML = str => String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fighterName = side => side === 'left'
+        ? ((leftNameInput && leftNameInput.value.trim()) || 'ROUGE')
+        : ((rightNameInput && rightNameInput.value.trim()) || 'VERT');
+    const formatDuration = sec => { const m = Math.floor(sec / 60), s2 = sec % 60; return `${m} min ${String(s2).padStart(2, '0')} s`; };
+
+    function computeMatchSummary() {
+        const active = matchLog.filter(e => !e.cancelled && e.type !== 'annulation');
+        const blank = () => ({
+            touches: { 1: 0, 3: 0, 5: 0 }, otherTouches: 0, corrections: 0,
+            faults: { 1: 0, 2: 0, 3: 0, 4: 0 },
+            cards: { white: 0, yellow: 0, red: 0, black: 0 },
+            cardsE: { white: 0, yellow: 0, red: 0 },
+            exits: 0, ripostes: 0, ripostePoints: 0
+        });
+        const fighters = { left: blank(), right: blank() };
+        const relays = {};
+        let elimination = null;
+
+        active.forEach(e => {
+            const f = e.side ? fighters[e.side] : null;
+            switch (e.type) {
+                case 'point':
+                    if (e.correction) { fighters[e.beneficiary].corrections += e.points; }
+                    else if (fighters[e.beneficiary].touches[e.points] !== undefined) fighters[e.beneficiary].touches[e.points]++;
+                    else fighters[e.beneficiary].otherTouches++;
+                    break;
+                case 'faute':
+                    if (f) { f.faults[e.group] = (f.faults[e.group] || 0) + 1; if (e.card) f.cards[e.card]++; }
+                    break;
+                case 'carton_E':
+                    if (f && e.card) f.cardsE[e.card]++;
+                    break;
+                case 'sortie':
+                    if (f) f.exits++;
+                    break;
+                case 'riposte':
+                    fighters[e.beneficiary].ripostes++; fighters[e.beneficiary].ripostePoints += e.points;
+                    break;
+                case 'elimination':
+                    elimination = e;
+                    break;
+            }
+            // Détail par relais (mode équipe)
+            if (e.relay) {
+                const r = relays[e.relay] || (relays[e.relay] = { relay: e.relay, touches: 0, left: 0, right: 0, cardsE: { left: 0, right: 0 } });
+                if (e.type === 'point' && !e.correction) r.touches++;
+                if (e.points > 0 && e.beneficiary) r[e.beneficiary] += e.points;
+                if (e.type === 'carton_E' && e.side) r.cardsE[e.side]++;
+            }
+        });
+
+        let winner = null, winReason = '';
+        if (elimination) { winner = elimination.beneficiary; winReason = 'par élimination (carton noir)'; }
+        else if (currentMatchScoreLeft !== currentMatchScoreRight) { winner = currentMatchScoreLeft > currentMatchScoreRight ? 'left' : 'right'; winReason = 'aux points'; }
+
+        const date = matchStartedAt || new Date();
+        return {
+            date: date.toISOString(),
+            dateLabel: date.toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' }),
+            mode: isTeamMode ? 'team' : 'duel',
+            profile: isTeamMode ? settings.profile : null,
+            names: { left: fighterName('left'), right: fighterName('right') },
+            score: { left: currentMatchScoreLeft, right: currentMatchScoreRight },
+            winner, winnerName: winner ? fighterName(winner) : null, winReason,
+            durationSeconds: matchRunSeconds,
+            fighters,
+            relays: Object.values(relays).sort((a, b) => a.relay - b.relay),
+            eventCount: active.length
+        };
+    }
+
+    function renderStats() {
+        const sum = computeMatchSummary();
+        const L = escapeHTML(sum.names.left), R = escapeHTML(sum.names.right);
+        const fl = sum.fighters.left, fr = sum.fighters.right;
+        const row = (label, a, b) => `<tr><th>${label}</th><td>${a}</td><td>${b}</td></tr>`;
+
+        let html = `
+            <div class="stats-head">
+                <div class="stats-date">${escapeHTML(sum.dateLabel)}</div>
+                <div class="stats-score">
+                    <span class="stats-red">${L}<b>${sum.score.left}</b></span>
+                    <span class="stats-vs">—</span>
+                    <span class="stats-green"><b>${sum.score.right}</b>${R}</span>
+                </div>
+                <div class="stats-winner">${sum.winner ? `🏆 Victoire de ${escapeHTML(sum.winnerName)} ${sum.winReason}` : '🤝 Égalité'}</div>
+                <div class="stats-meta">Durée de combat : ${formatDuration(sum.durationSeconds)}
+                    · ${sum.mode === 'team' ? `Équipe — ${escapeHTML((PROFILES[sum.profile] || {}).label || '')}` : 'Duel'}</div>
+            </div>
+            <table class="stats-table">
+                <thead><tr><th></th><th class="stats-red">${L}</th><th class="stats-green">${R}</th></tr></thead>
+                <tbody>
+                    ${row('Touches +1', fl.touches[1], fr.touches[1])}
+                    ${row('Touches +3', fl.touches[3], fr.touches[3])}
+                    ${row('Touches +5', fl.touches[5], fr.touches[5])}
+                    ${(fl.corrections || fr.corrections) ? row('Corrections manuelles', fl.corrections, fr.corrections) : ''}
+                    ${row('Fautes Grp 1 / 2 / 3 / 4', `${fl.faults[1]} / ${fl.faults[2]} / ${fl.faults[3]} / ${fl.faults[4]}`, `${fr.faults[1]} / ${fr.faults[2]} / ${fr.faults[3]} / ${fr.faults[4]}`)}
+                    ${row('Cartons ⬜ 🟨 🟥 ⬛', `${fl.cards.white} · ${fl.cards.yellow} · ${fl.cards.red} · ${fl.cards.black}`, `${fr.cards.white} · ${fr.cards.yellow} · ${fr.cards.red} · ${fr.cards.black}`)}
+                    ${sum.mode === 'team' || fl.exits || fr.exits ? row("Sorties d'aire", fl.exits, fr.exits) : ''}
+                    ${(fl.ripostes || fr.ripostes) ? row('Bonus Riposte', `${fl.ripostes} (+${fl.ripostePoints})`, `${fr.ripostes} (+${fr.ripostePoints})`) : ''}
+                    ${sum.mode === 'team' ? row('Cartons E ⬜ 🟨 🟥', `${fl.cardsE.white} · ${fl.cardsE.yellow} · ${fl.cardsE.red}`, `${fr.cardsE.white} · ${fr.cardsE.yellow} · ${fr.cardsE.red}`) : ''}
+                </tbody>
+            </table>`;
+
+        if (sum.mode === 'team' && sum.relays.length) {
+            html += `<table class="stats-table stats-relays">
+                <thead><tr><th>Relais</th><th>Touches</th><th class="stats-red">${L}</th><th class="stats-green">${R}</th><th>Cartons E</th></tr></thead>
+                <tbody>${sum.relays.map(r => `<tr><th>${r.relay}</th><td>${r.touches}</td><td>${r.left}</td><td>${r.right}</td><td>${r.cardsE.left} / ${r.cardsE.right}</td></tr>`).join('')}
+                <tr class="stats-total"><th>Total</th><td>${sum.relays.reduce((a, r) => a + r.touches, 0)}</td><td>${sum.score.left}</td><td>${sum.score.right}</td><td>${fl.cardsE.white + fl.cardsE.yellow + fl.cardsE.red} / ${fr.cardsE.white + fr.cardsE.yellow + fr.cardsE.red}</td></tr>
+                </tbody></table>`;
+        }
+        html += `<div class="mc-footer">https://viickel.github.io/repeteur_ASL_FFE/</div>`;
+        document.getElementById('statsCard').innerHTML = html;
+
+        // Chronologie (les entrées annulées restent visibles, barrées)
+        const timeline = matchLog.filter(e => e.type !== 'annulation');
+        document.getElementById('statsTimeline').innerHTML = timeline.length
+            ? timeline.map(e => {
+                const who = e.side ? `<span class="${e.side === 'left' ? 'stats-red' : 'stats-green'}">${escapeHTML(fighterName(e.side))}</span> · ` : '';
+                return `<li class="${e.cancelled ? 'cancelled' : ''}"><span class="tl-time">${e.relay ? `R${e.relay} ` : ''}${e.chronoRemaining}</span>
+                    <span class="tl-text">${who}${escapeHTML(e.detail || LOG_TYPE_LABELS[e.type] || e.type)}${e.cancelled ? ' (annulé)' : ''}</span>
+                    <span class="tl-score">${e.scoreLeft}–${e.scoreRight}</span></li>`;
+            }).join('')
+            : '<li class="tl-empty">Aucun événement enregistré.</li>';
+        return sum;
+    }
+
+    function openStats() {
+        if (!statsModal) return;
+        renderStats();
+        statsModal.classList.remove('hidden');
+    }
+    function closeStats() { if (statsModal) statsModal.classList.add('hidden'); }
+
+    // ---- Export ----
+    function exportBaseName() {
+        const d = matchStartedAt || new Date();
+        const p2 = n => String(n).padStart(2, '0');
+        return `match_${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}_${p2(d.getHours())}h${p2(d.getMinutes())}`;
+    }
+
+    // Partage natif (mobile) si possible, sinon téléchargement Blob + a[download]
+    async function saveOrShareFile(blob, filename) {
+        const isMobile = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (isMobile && navigator.canShare && typeof File === 'function') {
+            try {
+                const file = new File([blob], filename, { type: blob.type });
+                if (navigator.canShare({ files: [file] })) {
+                    await navigator.share({ files: [file], title: filename });
+                    return;
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') return; // partage annulé par l'utilisateur
+                console.warn('[Export] Partage impossible, téléchargement à la place', err);
+            }
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = filename; a.style.display = 'none';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+
+    function exportCSV() {
+        const cell = v => {
+            const str = v === null || v === undefined ? '' : String(v);
+            return /[;"\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        };
+        const header = ['N°', 'Horodatage', 'Chrono restant', 'Temps écoulé (s)', 'Mode', 'Relais', 'Type', 'Côté', 'Tireur',
+                        'Bénéficiaire', 'Points', 'Carton', 'Groupe', 'Détail', 'Score Rouge', 'Score Vert',
+                        'Relais Rouge', 'Relais Vert', 'Annulé'];
+        const lines = matchLog.map(e => [
+            e.id, new Date(e.timestamp).toLocaleString('fr-FR'), e.chronoRemaining, e.elapsedSeconds,
+            e.mode === 'team' ? 'Équipe' : 'Duel', e.relay ?? '', LOG_TYPE_LABELS[e.type] || e.type,
+            sideLabel(e.side), e.side ? fighterName(e.side) : '', sideLabel(e.beneficiary), e.points,
+            e.card ? CARD_LABELS[e.card] : '', e.group ?? '', e.detail, e.scoreLeft, e.scoreRight,
+            e.mode === 'team' ? e.relayScoreLeft : '', e.mode === 'team' ? e.relayScoreRight : '', e.cancelled ? 'oui' : 'non'
+        ].map(cell).join(';'));
+        const csv = '\uFEFF' + [header.map(cell).join(';'), ...lines].join('\r\n');
+        saveOrShareFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), exportBaseName() + '.csv');
+    }
+
+    function exportJSON() {
+        const data = {
+            application: 'Répéteur ASL-FFE',
+            exportedAt: new Date().toISOString(),
+            settings: { mode: settings.mode, profile: settings.profile, cardsE: settings.cardsE, teamValues: getTeamValues() },
+            summary: computeMatchSummary(),
+            matchLog
+        };
+        saveOrShareFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), exportBaseName() + '.json');
+    }
+
+    async function exportStatsImage(btn) {
+        if (typeof html2canvas === 'undefined') { showNotification('Génération d\'image indisponible\n(html2canvas non chargé, connexion requise)', 'yellow'); return; }
+        const original = btn.innerHTML;
+        btn.innerHTML = '⏳ Génération...'; btn.disabled = true;
+        try {
+            const canvas = await html2canvas(document.getElementById('statsCard'), { backgroundColor: '#0d1117', scale: 2 });
+            const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+            if (blob) await saveOrShareFile(blob, exportBaseName() + '.png');
+        } catch (err) { console.error(err); alert("Erreur d'image"); }
+        btn.innerHTML = original; btn.disabled = false;
+    }
+
+    if (statsModal) {
+        document.getElementById('statsBtn')?.addEventListener('click', openStats);
+        document.getElementById('statsCloseBtn').addEventListener('click', closeStats);
+        document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
+        document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
+        const imgBtn = document.getElementById('exportImgBtn');
+        imgBtn.addEventListener('click', () => exportStatsImage(imgBtn));
+        statsModal.addEventListener('click', (e) => { if (e.target === statsModal) closeStats(); });
+        statsModal.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeStats(); });
     }
 
     // ========= INITIALISATION DES RÉGLAGES =========
