@@ -1056,21 +1056,17 @@ function renderTVCardsE(containerId, p, cardsE) {
 
 
 // ========= MODE ÉQUIPE =========
-    const teamModeBtn = document.getElementById('teamModeBtn');
     const teamTouchesDisplay = document.getElementById('teamTouchesDisplay');
     const teamTouchesCount = document.getElementById('teamTouchesCount');
     const relayOverlay = document.getElementById('relayOverlay');
     const relayTimerDisplay = document.getElementById('relayTimer');
     const nextRelayBtn = document.getElementById('nextRelayBtn');
 
-    teamModeBtn.addEventListener('click', () => requestCombatMode(isTeamMode ? 'duel' : 'team'));
 
-    // Applique l'interface du mode Duel / Équipe (ancien contenu du bouton 👥 ÉQUIPE)
+    // Applique l'interface du mode Duel / Équipe (le mode se choisit dans ⚙ Paramètres)
     function applyCombatModeUI(team) {
         isTeamMode = team;
         document.body.classList.toggle('team-mode', isTeamMode);
-        teamModeBtn.style.backgroundColor = isTeamMode ? '#007bff' : 'transparent';
-        teamModeBtn.style.color = isTeamMode ? 'white' : '#007bff';
         relayScoreLeft = 0; relayScoreRight = 0;
         updateScoreDisplays();
         
