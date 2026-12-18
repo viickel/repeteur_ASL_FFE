@@ -281,40 +281,198 @@ const teamPenaltiesE = {
 
     function generateSessionCode() { return 'ASL-' + Math.floor(1000 + Math.random() * 9000); }
 
-    function initPeerAsController() {
-        sessionCode = generateSessionCode();
-        peer = new Peer(sessionCode, { debug: 0 });
-        peer.on('open', (id) => updateCastStatus('waiting', sessionCode));
-        peer.on('connection', (conn) => {
-            tvConnection = conn;
-            conn.on('open', () => { updateCastStatus('connected', sessionCode); broadcastState(); });
-            conn.on('close', () => { tvConnection = null; updateCastStatus('waiting', sessionCode); });
+    // ---- Reconnexion automatique ----
+    // Tablette : le code est mémorisé (localStorage) et réutilisé après un rechargement.
+    // TV : le code est gardé dans l'adresse (#tv=ASL-XXXX) ; un rechargement relance l'affichage TV.
+    // Les deux côtés se reconnectent seuls après une coupure (Wi-Fi perturbé, veille…).
+    const CAST_CODE_KEY      = 'asl-cast-code';
+    const CAST_CODE_TTL_MS   = 12 * 60 * 60 * 1000; // code tablette réutilisé pendant 12 h
+    const CAST_PING_MS       = 2000;  // la tablette envoie un signe de vie toutes les 2 s
+    const CAST_SILENCE_MS    = 7000;  // la TV relance la connexion après 7 s sans nouvelles
+    const CAST_RETRY_MAX_MS  = 10000; // délai maximal entre deux tentatives
+    let castRole = null;              // null | 'controller' | 'tv'
+    let castRetryTimer = null;
+    let castRetryDelay = 1000;
+    let castPingTimer = null;
+    let castWatchdogTimer = null;
+    let tvCode = null;
+    let tvLastDataAt = 0;
+    let controllerLink = null;        // côté TV : liaison vers la tablette
+    let codeRestoreAttempts = 0;
+
+    function rememberCastCode(code) {
+        try { localStorage.setItem(CAST_CODE_KEY, JSON.stringify({ code, savedAt: Date.now() })); } catch (e) {}
+    }
+    function readRememberedCastCode() {
+        try {
+            const v = JSON.parse(localStorage.getItem(CAST_CODE_KEY) || 'null');
+            if (v && /^ASL-\d{4}$/.test(v.code) && Date.now() - v.savedAt < CAST_CODE_TTL_MS) return v.code;
+        } catch (e) {}
+        return null;
+    }
+
+    function scheduleCastRetry(fn) {
+        clearTimeout(castRetryTimer);
+        castRetryTimer = setTimeout(fn, castRetryDelay);
+        castRetryDelay = Math.min(CAST_RETRY_MAX_MS, castRetryDelay * 2);
+    }
+
+    function destroyPeer() {
+        if (peer) { try { peer.destroy(); } catch (e) {} }
+        peer = null;
+    }
+
+    function stopCast() {
+        castRole = null;
+        clearTimeout(castRetryTimer); clearInterval(castPingTimer);
+        tvConnection = null;
+        destroyPeer();
+        sessionCode = null;
+        try { localStorage.removeItem(CAST_CODE_KEY); } catch (e) {}
+        updateCastStatus('idle', '');
+    }
+
+    // code : code à réutiliser (reconnexion) ; sinon un nouveau code est tiré
+    function initPeerAsController(code) {
+        if (typeof Peer === 'undefined') { updateCastStatus('error', ''); return; }
+        castRole = 'controller';
+        clearTimeout(castRetryTimer);
+        destroyPeer();
+        const restoring = !!code;
+        sessionCode = code || generateSessionCode();
+        updateCastStatus('reconnecting', sessionCode);
+        const thisPeer = new Peer(sessionCode, { debug: 0 });
+        peer = thisPeer;
+
+        thisPeer.on('open', () => {
+            castRetryDelay = 1000; codeRestoreAttempts = 0;
+            rememberCastCode(sessionCode);
+            updateCastStatus(tvConnection && tvConnection.open ? 'connected' : 'waiting', sessionCode);
         });
-        peer.on('error', (e) => updateCastStatus('error', ''));
+        thisPeer.on('connection', (conn) => {
+            // Une TV qui se reconnecte remplace l'ancienne liaison
+            const old = tvConnection;
+            tvConnection = conn;
+            if (old && old !== conn) { try { old.close(); } catch (e) {} }
+            conn.on('open', () => { updateCastStatus('connected', sessionCode); broadcastState(); });
+            conn.on('close', () => { if (tvConnection === conn) { tvConnection = null; updateCastStatus('waiting', sessionCode); } });
+            conn.on('error', () => { if (tvConnection === conn) { tvConnection = null; updateCastStatus('waiting', sessionCode); } });
+        });
+        // Perte du serveur de signalisation : la liaison TV existante peut continuer, on se réinscrit
+        thisPeer.on('disconnected', () => {
+            if (peer !== thisPeer || castRole !== 'controller' || thisPeer.destroyed) return;
+            updateCastStatus('reconnecting', sessionCode);
+            scheduleCastRetry(() => {
+                if (peer !== thisPeer || castRole !== 'controller') return;
+                if (thisPeer.destroyed) initPeerAsController(sessionCode);
+                else { try { thisPeer.reconnect(); } catch (e) { initPeerAsController(sessionCode); } }
+            });
+        });
+        thisPeer.on('error', (e) => {
+            if (peer !== thisPeer || castRole !== 'controller') return;
+            if (e.type === 'unavailable-id') {
+                // Code encore réservé (ancienne session en cours de libération) ou pris par quelqu'un d'autre
+                if (restoring && ++codeRestoreAttempts <= 10) {
+                    updateCastStatus('reconnecting', sessionCode);
+                    scheduleCastRetry(() => { if (castRole === 'controller') initPeerAsController(sessionCode); });
+                } else {
+                    codeRestoreAttempts = 0; castRetryDelay = 1000;
+                    initPeerAsController(); // nouveau code
+                }
+                return;
+            }
+            if (e.type === 'peer-unavailable') return; // sans objet côté tablette
+            // Réseau, serveur, WebRTC… : nouvel essai avec le même code
+            updateCastStatus('reconnecting', sessionCode);
+            scheduleCastRetry(() => { if (castRole === 'controller') initPeerAsController(sessionCode); });
+        });
+
+        // Signe de vie pour que la TV détecte une liaison morte
+        clearInterval(castPingTimer);
+        castPingTimer = setInterval(() => {
+            if (tvConnection && tvConnection.open) { try { tvConnection.send({ type: 'ping' }); } catch (e) {} }
+        }, CAST_PING_MS);
     }
 
     function initPeerAsTV(code) {
+        castRole = 'tv';
+        tvCode = code;
+        isTVDisplay = true; // pas de bandeau de mise à jour sur l'affichage TV
+        try { history.replaceState(null, '', '#tv=' + code); } catch (e) {}
         showTVMode();
         updateTVStatus('connecting');
-        const connectionTimeout = setTimeout(() => updateTVStatus('timeout'), 10000);
-        try { peer = new Peer({ debug: 0 }); } catch(e) { clearTimeout(connectionTimeout); updateTVStatus('no-webrtc'); return; }
+        if (typeof Peer === 'undefined') { updateTVStatus('no-webrtc'); return; }
+        connectTVToController();
 
-        peer.on('open', () => {
-            const conn = peer.connect(code, { reliable: true });
-            const peerConnTimeout = setTimeout(() => updateTVStatus('peer-timeout'), 8000);
-            conn.on('open', () => {
-                clearTimeout(connectionTimeout); clearTimeout(peerConnTimeout);
-                updateTVStatus('connected');
+        // Chien de garde : sans nouvelles de la tablette, on relance la connexion
+        clearInterval(castWatchdogTimer);
+        castWatchdogTimer = setInterval(() => {
+            if (controllerLink && controllerLink.open && Date.now() - tvLastDataAt > CAST_SILENCE_MS) {
+                const dead = controllerLink; controllerLink = null;
+                try { dead.close(); } catch (e) {}
+                retryTV('silence');
+            }
+        }, 1000);
+    }
+
+    function retryTV(reason) {
+        if (castRole !== 'tv') return;
+        updateTVStatus(reason === 'peer-unavailable' ? 'waiting-tablet' : 'reconnecting');
+        scheduleCastRetry(connectTVToController);
+    }
+
+    function connectTVToController() {
+        if (castRole !== 'tv') return;
+        clearTimeout(castRetryTimer);
+        // Réutilise le pair s'il est encore inscrit au serveur, sinon en crée un nouveau
+        if (!peer || peer.destroyed || peer.disconnected) {
+            destroyPeer();
+            let thisPeer;
+            try { thisPeer = new Peer({ debug: 0 }); } catch (e) { updateTVStatus('no-webrtc'); return; }
+            peer = thisPeer;
+            thisPeer.on('open', () => { if (peer === thisPeer) openTVLink(); });
+            thisPeer.on('disconnected', () => {
+                // La liaison directe peut survivre ; on ne relance que si elle est perdue
+                if (peer === thisPeer && !(controllerLink && controllerLink.open)) retryTV('network');
             });
-            conn.on('data', (data) => { if (data.type === 'state') renderTVState(data); });
-            conn.on('close', () => updateTVStatus('disconnected'));
-            conn.on('error', (e) => { clearTimeout(connectionTimeout); clearTimeout(peerConnTimeout); updateTVStatus('error'); });
+            thisPeer.on('error', (e) => {
+                if (peer !== thisPeer) return;
+                if (controllerLink && controllerLink.open) return; // liaison toujours active
+                retryTV(e.type);
+            });
+        } else {
+            openTVLink();
+        }
+    }
+
+    function openTVLink() {
+        if (castRole !== 'tv' || !peer) return;
+        const conn = peer.connect(tvCode, { reliable: true });
+        // Si la liaison ne s'ouvre pas, on retente
+        const openTimeout = setTimeout(() => {
+            if (!conn.open) { try { conn.close(); } catch (e) {} retryTV('timeout'); }
+        }, 8000);
+        conn.on('open', () => {
+            clearTimeout(openTimeout);
+            const old = controllerLink;
+            controllerLink = conn;
+            if (old && old !== conn) { try { old.close(); } catch (e) {} }
+            tvLastDataAt = Date.now();
+            castRetryDelay = 1000;
+            updateTVStatus('connected');
         });
-        peer.on('error', (e) => {
-            clearTimeout(connectionTimeout);
-            if (e.type === 'peer-unavailable') updateTVStatus('peer-unavailable');
-            else if (e.type === 'network' || e.type === 'server-error') updateTVStatus('network-error');
-            else updateTVStatus('error');
+        conn.on('data', (data) => {
+            if (controllerLink !== conn) return;
+            tvLastDataAt = Date.now();
+            if (data && data.type === 'state') renderTVState(data);
+        });
+        conn.on('close', () => {
+            clearTimeout(openTimeout);
+            if (controllerLink === conn) { controllerLink = null; retryTV('closed'); }
+        });
+        conn.on('error', () => {
+            clearTimeout(openTimeout);
+            if (controllerLink === conn) { controllerLink = null; retryTV('error'); }
         });
     }
 
@@ -355,6 +513,7 @@ const teamPenaltiesE = {
             idle: { text: '📺 CAST TV', bg: 'transparent', color: '#5af' },
             waiting: { text: `⏳ ${code}`, bg: '#e4a300', color: '#111' },
             connected: { text: `✅ ${code}`, bg: '#0cc346', color: '#0d1117' },
+            reconnecting: { text: `🔄 ${code}`, bg: '#e4a300', color: '#111' },
             error: { text: '❌ Erreur PeerJS', bg: '#ff004c', color: '#fff' },
         };
         const s = map[status] || map.idle;
@@ -363,6 +522,15 @@ const teamPenaltiesE = {
         el.style.color = s.color;
         el.style.padding = status !== 'idle' ? '2px 8px' : '';
         el.style.borderRadius = '6px';
+        // Code affiché dans la modale CAST seulement une fois réellement enregistré
+        const codeEl = document.getElementById('castCodeDisplay');
+        if (codeEl) {
+            codeEl.style.display = status === 'idle' ? 'none' : 'block';
+            codeEl.textContent = (status === 'waiting' || status === 'connected') ? code
+                               : (status === 'error' ? '❌' : '⏳...');
+        }
+        const stopBtn = document.getElementById('castStopBtn');
+        if (stopBtn) stopBtn.style.display = status === 'idle' ? 'none' : 'block';
     }
 
     function showTVMode() {
@@ -625,6 +793,8 @@ const teamPenaltiesE = {
             'peer-unavailable': { text: '❓ Code introuvable', color: '#e4a300' },
             'peer-timeout': { text: '⏱ Tablette ne répond pas', color: '#e4a300' },
             'network-error': { text: '🌐 Erreur réseau', color: '#e4a300' },
+            reconnecting: { text: '🔄 Reconnexion…', color: '#e4a300' },
+            'waiting-tablet': { text: '🔄 En attente de la tablette…', color: '#e4a300' },
         };
         if(map[status]) { el.innerHTML = map[status].text; el.style.color = map[status].color; }
     }
@@ -747,6 +917,10 @@ function renderTVCardsE(containerId, p, cardsE) {
             <div id="castCodeDisplay" style="display:none;margin-top:10px;font-size:2.2em;
                     font-weight:bold;letter-spacing:8px;color:#e4c700;padding:12px;
                     background:#0d1117;border-radius:8px;border:1px solid #30363d;text-align:center;"></div>
+            <button id="castStopBtn" style="display:none;margin-top:8px;background:transparent;color:#8b949e;
+                    border:1px solid #30363d;border-radius:8px;padding:8px;font-size:13px;cursor:pointer;width:100%;">
+                ⏹ Arrêter le cast
+            </button>
             <hr style="border-color:#30363d;margin:1.2em 0;">
             <!-- TV (grand écran) : saisit le code de la tablette et passe en affichage -->
             <p style="color:#8b949e;font-size:12px;margin-bottom:8px;text-align:left;">
@@ -781,19 +955,19 @@ function renderTVCardsE(containerId, p, cardsE) {
             <button id="castCloseBtn" style="margin-top:1.5em;background:transparent;border:1px solid #30363d;color:#8b949e;border-radius:8px;padding:8px 20px;cursor:pointer;">Fermer</button>
         </div>`;
         document.body.appendChild(modal);
+        if (castRole === 'controller' && sessionCode) {
+            updateCastStatus(peer && peer.open ? (tvConnection && tvConnection.open ? 'connected' : 'waiting') : 'reconnecting', sessionCode);
+        }
 
         // ── castStartBtn : sur la TABLETTE → génère le code, devient contrôleur ──
         document.getElementById('castStartBtn').addEventListener('click', () => {
-            if (peer) { peer.destroy(); peer = null; sessionCode = null; }
+            // Déjà contrôleur : on garde le même code (les TV restent connectées)
+            if (castRole === 'controller' && sessionCode) { updateCastStatus(tvConnection && tvConnection.open ? 'connected' : 'waiting', sessionCode); return; }
+            stopCast();
             initPeerAsController(); // tablette = contrôleur, génère le code
-            document.getElementById('castCodeDisplay').style.display = 'block';
-            document.getElementById('castCodeDisplay').textContent = '⏳...';
-            const wait = setInterval(() => {
-                if (sessionCode) {
-                    clearInterval(wait);
-                    document.getElementById('castCodeDisplay').textContent = sessionCode;
-                }
-            }, 300);
+        });
+        document.getElementById('castStopBtn').addEventListener('click', () => {
+            stopCast();
         });
 
         // ── castConnectBtn : sur la TV → saisit le code et passe en mode affichage ──
@@ -801,7 +975,7 @@ function renderTVCardsE(containerId, p, cardsE) {
             const code = document.getElementById('castCodeInput').value.trim().toUpperCase();
             if (!code.match(/^ASL-\d{4}$/)) { alert('Code invalide. Format : ASL-XXXX'); return; }
             modal.style.display = 'none';
-            isTVDisplay = true; // pas de bandeau de mise à jour sur l'affichage TV
+            stopCast();
             requestWakeLock(); // L'écran TV ne doit pas se mettre en veille
             initPeerAsTV(code); // TV = récepteur, se connecte au contrôleur (tablette)
         });
@@ -2146,4 +2320,16 @@ function updateTeamCardEDisplay() {
     applySettingsToUI();
     updateWakeLockIndicator();
     updateCardDisplay();
+
+    // ========= CAST : reprise automatique après un rechargement =========
+    {
+        const m = /^#tv=(ASL-\d{4})$/i.exec(window.location.hash || '');
+        if (m) {
+            initPeerAsTV(m[1].toUpperCase()); // la TV relance son affichage
+        } else {
+            const remembered = readRememberedCastCode();
+            if (remembered) initPeerAsController(remembered); // la tablette reprend son code
+        }
+    }
+
 });
