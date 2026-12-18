@@ -1046,3 +1046,46 @@ input.toggle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offs
 .stats-timeline .tl-score { flex: 0 0 auto; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .stats-timeline li.cancelled { opacity: 0.45; text-decoration: line-through; }
 .stats-timeline .tl-empty { color: var(--text-dim); justify-content: center; }
+
+/* ==========================================================================
+   16. Bandeau « Nouvelle version disponible »
+   ========================================================================== */
+.update-banner {
+    position: fixed;
+    left: 50%;
+    bottom: calc(8px + var(--safe-b));
+    transform: translateX(-50%);
+    width: min(520px, calc(100% - 16px));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+    background: var(--card-bg);
+    border: 1px solid rgba(77, 245, 217, 0.5);
+    border-radius: 12px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6);
+    color: var(--text);
+    font-size: 13px;
+    z-index: 9998;
+}
+.update-banner span { flex: 1; min-width: 0; }
+.update-banner #updateBannerBtn {
+    min-height: 40px;
+    padding: 6px 14px;
+    background: var(--accent-cyan);
+    color: #0d1117;
+    border: none;
+    border-radius: 8px;
+    font-weight: 800;
+    cursor: pointer;
+}
+.update-banner .update-close {
+    min-width: 40px; min-height: 40px;
+    background: transparent;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    cursor: pointer;
+}
+.update-banner.busy { opacity: 0.6; border-color: var(--border); }
+.update-banner.busy #updateBannerBtn { background: var(--border); color: var(--text-dim); cursor: not-allowed; }

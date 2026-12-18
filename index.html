@@ -324,6 +324,13 @@
 
 
 
+<!-- Bandeau de mise à jour (service worker en attente) -->
+<div id="updateBanner" class="update-banner hidden" role="status" aria-live="polite">
+    <span id="updateBannerText">Nouvelle version disponible</span>
+    <button type="button" id="updateBannerBtn">Mettre à jour</button>
+    <button type="button" id="updateBannerClose" class="update-close" aria-label="Masquer">✕</button>
+</div>
+
 <!-- Statistiques de fin de match -->
 <div id="statsModal" class="settings-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="statsTitle" style="z-index:4900;">
     <div class="settings-panel stats-panel">
@@ -425,6 +432,7 @@
 
         <div class="settings-footer">
             <span id="appVersionLabel">Version …</span>
+            <button type="button" id="settingsUpdateBtn" class="settings-small-btn hidden">Mettre à jour</button>
         </div>
     </div>
 </div>

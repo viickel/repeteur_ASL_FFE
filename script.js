@@ -169,10 +169,7 @@ const teamPenaltiesE = {
     const installBtn    = document.getElementById('pwaInstallBtn');
     const dismissBtn    = document.getElementById('pwaDismissBtn');
 
-    if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./service-worker.js')
-            .catch(err => console.warn('[PWA] Erreur SW:', err));
-    }
+    // Enregistrement du service worker : voir « MISE À JOUR DE L'APPLICATION » plus bas
 
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
@@ -804,6 +801,7 @@ function renderTVCardsE(containerId, p, cardsE) {
             const code = document.getElementById('castCodeInput').value.trim().toUpperCase();
             if (!code.match(/^ASL-\d{4}$/)) { alert('Code invalide. Format : ASL-XXXX'); return; }
             modal.style.display = 'none';
+            isTVDisplay = true; // pas de bandeau de mise à jour sur l'affichage TV
             requestWakeLock(); // L'écran TV ne doit pas se mettre en veille
             initPeerAsTV(code); // TV = récepteur, se connecte au contrôleur (tablette)
         });
@@ -2024,6 +2022,123 @@ function updateTeamCardEDisplay() {
         statsModal.addEventListener('click', (e) => { if (e.target === statsModal) closeStats(); });
         statsModal.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeStats(); });
     }
+
+    // ========= MISE À JOUR DE L'APPLICATION (service worker) =========
+    // Le nouveau worker attend (pas de skipWaiting automatique) : l'utilisateur
+    // confirme via le bandeau, jamais pendant que le chrono tourne.
+    const updateBanner     = document.getElementById('updateBanner');
+    const updateBannerText = document.getElementById('updateBannerText');
+    const updateBannerBtn  = document.getElementById('updateBannerBtn');
+    let swRegistration  = null;
+    let waitingWorker   = null;
+    let waitingVersion  = null;
+    let activeVersion   = null;
+    let updateDismissed = false;
+    let reloadRequested = false;
+    let isTVDisplay     = false; // vrai une fois la page passée en affichage TV
+
+    const isMatchClockBusy = () => isTimerRunning || isMedicalBreak || relayPauseTimeRemaining > 0;
+
+    function querySWVersion(worker) {
+        return new Promise((resolve) => {
+            if (!worker || typeof MessageChannel !== 'function') return resolve(null);
+            const channel = new MessageChannel();
+            const timeout = setTimeout(() => resolve(null), 1500); // ancien worker : pas de réponse
+            channel.port1.onmessage = (e) => { clearTimeout(timeout); resolve(e.data && e.data.version || null); };
+            try { worker.postMessage({ type: 'GET_VERSION' }, [channel.port2]); }
+            catch (err) { clearTimeout(timeout); resolve(null); }
+        });
+    }
+
+    function updateVersionLabel() {
+        const el = document.getElementById('appVersionLabel');
+        if (el) {
+            let text = activeVersion ? `Version ${activeVersion}` :
+                       ('serviceWorker' in navigator ? 'Version inconnue' : 'Version inconnue (hors PWA)');
+            if (waitingWorker) text += ` — nouvelle version ${waitingVersion || ''} disponible`.replace('  ', ' ');
+            el.textContent = text;
+        }
+        const btn = document.getElementById('settingsUpdateBtn');
+        if (btn) {
+            btn.classList.toggle('hidden', !waitingWorker);
+            btn.disabled = isMatchClockBusy();
+            btn.textContent = btn.disabled ? 'Disponible après le match' : 'Mettre à jour';
+        }
+    }
+
+    function refreshUpdateBanner() {
+        updateVersionLabel();
+        if (!updateBanner) return;
+        if (!waitingWorker || updateDismissed || isTVDisplay) { updateBanner.classList.add('hidden'); return; }
+        const busy = isMatchClockBusy();
+        updateBanner.classList.remove('hidden');
+        updateBanner.classList.toggle('busy', busy);
+        updateBannerText.textContent = busy
+            ? 'Nouvelle version disponible après le match'
+            : 'Nouvelle version disponible';
+        updateBannerBtn.disabled = busy;
+    }
+
+    function onUpdateWaiting(worker) {
+        if (!worker || !navigator.serviceWorker.controller) return; // 1re installation : rien à proposer
+        waitingWorker = worker;
+        updateDismissed = false;
+        querySWVersion(worker).then(v => { waitingVersion = v; refreshUpdateBanner(); });
+        refreshUpdateBanner();
+    }
+
+    function applyUpdate() {
+        if (!waitingWorker || isMatchClockBusy()) { refreshUpdateBanner(); return; }
+        const go = () => {
+            if (!waitingWorker || isMatchClockBusy()) { refreshUpdateBanner(); return; }
+            reloadRequested = true;
+            waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        };
+        if (isMatchInProgress()) {
+            showConfirm('La mise à jour recharge l\'application.\nLe match en cours (score, cartons, statistiques) sera perdu.', go, 'Mettre à jour');
+        } else go();
+    }
+
+    if ('serviceWorker' in navigator) {
+        // Rechargement unique, seulement après un clic sur « Mettre à jour »
+        let reloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!reloadRequested || reloading) return;
+            reloading = true;
+            window.location.reload();
+        });
+
+        navigator.serviceWorker.register('./service-worker.js', { updateViaCache: 'none' })
+            .then((reg) => {
+                swRegistration = reg;
+                navigator.serviceWorker.ready
+                    .then(r => querySWVersion(r.active))
+                    .then(v => { activeVersion = v; updateVersionLabel(); });
+                if (reg.waiting) onUpdateWaiting(reg.waiting);
+                reg.addEventListener('updatefound', () => {
+                    const installing = reg.installing;
+                    if (!installing) return;
+                    installing.addEventListener('statechange', () => {
+                        if (installing.state === 'installed') onUpdateWaiting(reg.waiting || installing);
+                    });
+                });
+                // Vérifications régulières (tablettes laissées ouvertes longtemps)
+                setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') reg.update().catch(() => {});
+                });
+            })
+            .catch(err => { console.warn('[PWA] Erreur SW:', err); updateVersionLabel(); });
+
+        // Le bandeau suit l'état du chrono (grisé pendant le combat)
+        setInterval(() => { if (waitingWorker) refreshUpdateBanner(); }, 1000);
+    } else {
+        updateVersionLabel();
+    }
+
+    if (updateBannerBtn) updateBannerBtn.addEventListener('click', applyUpdate);
+    document.getElementById('updateBannerClose')?.addEventListener('click', () => { updateDismissed = true; refreshUpdateBanner(); });
+    document.getElementById('settingsUpdateBtn')?.addEventListener('click', applyUpdate);
 
     // ========= INITIALISATION DES RÉGLAGES =========
     if (settings.mode === 'team') applyCombatModeUI(true);
